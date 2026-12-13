@@ -1,0 +1,2411 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>САЧОК — 3D аркада</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+
+  <div id="ui">
+    <div id="hud">
+      <div class="hud-left">
+        <div class="money-card"><span class="coin">¥</span><span id="moneyVal">0</span></div>
+        <div class="chip"><span id="caughtVal">0</span> <span class="muted">поймано</span></div>
+        <div class="chip bag-chip" id="bagChip">
+          <span class="bag-icon">🎒</span>
+          <b id="bagCount">0</b><span class="bag-sep">/</span><b id="bagMax">4</b>
+          <span class="bag-hint" id="bagHint">лови детишек</span>
+        </div>
+      </div>
+      <div class="hud-right">
+        <button id="muteBtn" class="icon-btn" title="Звук (M)">🔊</button>
+        <button id="shopBtn" class="shop-btn">🛒 Магазин <kbd>B</kbd></button>
+      </div>
+    </div>
+
+    <div id="comboBadge">КОМБО ×2</div>
+
+    <div id="netStatusWrap">
+      <div id="netStatus"><div id="netFill"></div><span id="netLabel">САЧОК ГОТОВ</span></div>
+      <div id="hint">WASD — идти &nbsp;·&nbsp; ЛКМ / Пробел — сачок &nbsp;·&nbsp; 🎒 в подвал &nbsp;·&nbsp; B — магазин</div>
+    </div>
+
+    <div id="touchControls">
+      <div id="stick"><div id="stickKnob"></div></div>
+      <button id="catchBtn">САЧОК</button>
+    </div>
+
+    <div id="popups"></div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="start">
+    <div class="start-card panel">
+      <div class="kicker">3D АРКАДА</div>
+      <h1>САЧОК</h1>
+      <p>Дядя Ваня вышел на улицу. Дети играют в салки — лови их сачком, складывай в рюкзак и относи в подвал-штаб. За каждого дают монеты!</p>
+      <div class="controls">
+        <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> движение</div>
+        <div><kbd>Пробел</kbd> / <kbd>ЛКМ</kbd> сачок</div>
+        <div><span class="keys">🖱️</span> вращение камеры</div>
+        <div><kbd>B</kbd> магазин улучшений</div>
+      </div>
+      <button id="startBtn" class="cta">ПОГНАЛИ</button>
+      <div class="fine">Рюкзак вмещает 4 ребёнка. Заходи в зелёный круг у подвала, чтобы сдать их и получить деньги. Рюкзак можно прокачать в магазине.</div>
+    </div>
+  </div>
+
+  <div id="shopOverlay">
+    <div class="shop panel">
+      <div class="shop-head">
+        <div>
+          <div class="kicker">ПРОКАЧКА</div>
+          <h2>Магазин дяди Вани</h2>
+        </div>
+        <div class="shop-money"><span class="coin small">¥</span><span id="shopMoney">0</span></div>
+        <button id="shopClose" class="icon-btn" title="Закрыть (B)">✕</button>
+      </div>
+      <div id="shopGrid" class="shop-grid"></div>
+      <div class="cheat-row">
+        <input
+          id="cheatInput"
+          class="cheat-input"
+          type="text"
+          inputmode="numeric"
+          maxlength="16"
+          placeholder="секретный код"
+          autocomplete="off"
+          aria-label="Секретный код"
+        />
+        <button id="cheatBtn" class="cheat-btn" type="button">ОК</button>
+      </div>
+      <div class="shop-foot">Дети играют в салки, а подвал — их штаб. Сдал детишек — получил монеты. Все довольны 😄</div>
+    </div>
+  </div>
+
+  <div id="fatal">
+    <div class="box">
+      <h2>Игра не загрузилась</h2>
+      <p>Не удалось получить Three.js с CDN. Проверь интернет и обнови страницу.</p>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener("error", function () {
+      if (!window.__gameReady) {
+        var f = document.getElementById("fatal");
+        if (f) f.style.display = "grid";
+      }
+    });
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+
+    /* ============================ CORE ============================ */
+
+    const $ = (id) => document.getElementById(id);
+    const TAU = Math.PI * 2;
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const damp = (a, b, l, dt) => lerp(a, b, 1 - Math.exp(-l * dt));
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const randInt = (a, b) => Math.floor(rand(a, b + 1));
+    const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+
+    function angleLerp(a, b, t) {
+      const d = (((b - a + Math.PI) % TAU) + TAU) % TAU - Math.PI;
+      return a + d * t;
+    }
+
+    const BOUND = 32.4;
+    const isTouch = window.matchMedia("(pointer: coarse)").matches;
+    if (isTouch) document.body.classList.add("touch");
+
+    /* ---------- renderer / scene / camera ---------- */
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xd9e6f2, 58, 170);
+
+    const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.1, 460);
+    const cam = { yaw: 0, pitch: 0.42, dist: 11 };
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    $("game").appendChild(renderer.domElement);
+
+    /* ---------- sky gradient ---------- */
+
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(230, 32, 18),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          topColor: { value: new THREE.Color(0x3f86d8) },
+          midColor: { value: new THREE.Color(0xa9cff0) },
+          lowColor: { value: new THREE.Color(0xf6e7cd) },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vPos;
+          void main() {
+            vPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          varying vec3 vPos;
+          uniform vec3 topColor;
+          uniform vec3 midColor;
+          uniform vec3 lowColor;
+          void main() {
+            float h = normalize(vPos).y * 0.5 + 0.5;
+            vec3 c = mix(lowColor, midColor, smoothstep(0.46, 0.56, h));
+            c = mix(c, topColor, smoothstep(0.56, 0.95, h));
+            gl_FragColor = vec4(c, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+      })
+    );
+    sky.frustumCulled = false;
+    scene.add(sky);
+
+    /* ---------- lights ---------- */
+
+    scene.add(new THREE.HemisphereLight(0xdcecff, 0x6b6152, 1.15));
+
+    const sun = new THREE.DirectionalLight(0xfff1d6, 2.7);
+    sun.position.set(30, 48, 22);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    const shadowCam = sun.shadow.camera;
+    shadowCam.left = -58;
+    shadowCam.right = 58;
+    shadowCam.top = 58;
+    shadowCam.bottom = -58;
+    shadowCam.near = 1;
+    shadowCam.far = 160;
+    scene.add(sun);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.16));
+
+    /* ---------- shared texture helpers ---------- */
+
+    function canvasTexture(draw, w = 256, h = 256) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      draw(c.getContext("2d"), w, h);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    }
+
+    /* ============================ WORLD ============================ */
+
+    const obstacles = [];
+    const addObstacle = (x, z, r) => obstacles.push({ x, z, r });
+
+    function pushOut(pos, radius) {
+      for (const o of obstacles) {
+        const dx = pos.x - o.x;
+        const dz = pos.z - o.z;
+        const d = Math.hypot(dx, dz);
+        const min = o.r + radius;
+        if (d < min) {
+          if (d < 1e-5) {
+            pos.x = o.x + min;
+          } else {
+            pos.x = o.x + (dx / d) * min;
+            pos.z = o.z + (dz / d) * min;
+          }
+        }
+      }
+      pos.x = clamp(pos.x, -BOUND, BOUND);
+      pos.z = clamp(pos.z, -BOUND, BOUND);
+    }
+
+    /* ---------- ground ---------- */
+
+    const grass = new THREE.Mesh(
+      new THREE.PlaneGeometry(260, 260),
+      new THREE.MeshStandardMaterial({ color: 0x74945a, roughness: 1 })
+    );
+    grass.rotation.x = -Math.PI / 2;
+    grass.position.y = -0.05;
+    grass.receiveShadow = true;
+    scene.add(grass);
+
+    const paverTex = canvasTexture((g, w, h) => {
+      g.fillStyle = "#a9a294";
+      g.fillRect(0, 0, w, h);
+      const n = 8;
+      const s = w / n;
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const v = 168 + rand(-14, 12);
+          g.fillStyle = `rgb(${(v + 9) | 0},${(v + 2) | 0},${(v - 9) | 0})`;
+          g.fillRect(x * s + 1.5, y * s + 1.5, s - 3, s - 3);
+          for (let i = 0; i < 10; i++) {
+            g.fillStyle = `rgba(70,64,54,${rand(0.03, 0.09).toFixed(2)})`;
+            g.fillRect(x * s + rand(3, s - 4), y * s + rand(3, s - 4), 2, 2);
+          }
+        }
+      }
+      g.strokeStyle = "rgba(88,82,70,0.5)";
+      g.lineWidth = 2;
+      for (let i = 0; i <= n; i++) {
+        g.beginPath();
+        g.moveTo(i * s, 0);
+        g.lineTo(i * s, h);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(0, i * s);
+        g.lineTo(w, i * s);
+        g.stroke();
+      }
+    });
+    paverTex.wrapS = paverTex.wrapT = THREE.RepeatWrapping;
+    paverTex.repeat.set(24, 24);
+
+    const plaza = new THREE.Mesh(
+      new THREE.PlaneGeometry(100, 100),
+      new THREE.MeshStandardMaterial({ map: paverTex, roughness: 0.96 })
+    );
+    plaza.rotation.x = -Math.PI / 2;
+    plaza.position.y = 0;
+    plaza.receiveShadow = true;
+    scene.add(plaza);
+
+    // centre mosaic
+    const mosaic = new THREE.Mesh(
+      new THREE.CircleGeometry(4.6, 64),
+      new THREE.MeshStandardMaterial({ color: 0xcabfa8, roughness: 0.95 })
+    );
+    mosaic.rotation.x = -Math.PI / 2;
+    mosaic.position.y = 0.012;
+    mosaic.receiveShadow = true;
+    scene.add(mosaic);
+
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xb2a176, roughness: 0.9 });
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 4.88, 64), ringMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.013;
+    innerRing.receiveShadow = true;
+    scene.add(innerRing);
+
+    const outerRing = new THREE.Mesh(new THREE.RingGeometry(8.5, 8.7, 72), ringMat);
+    outerRing.rotation.x = -Math.PI / 2;
+    outerRing.position.y = 0.013;
+    outerRing.receiveShadow = true;
+    scene.add(outerRing);
+
+    /* ---------- roads ---------- */
+
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x3d424a, roughness: 1 });
+    for (const z of [-37.3, 37.3]) {
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(96, 6.4), roadMat);
+      road.rotation.x = -Math.PI / 2;
+      road.position.set(0, 0.018, z);
+      road.receiveShadow = true;
+      scene.add(road);
+    }
+
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xf2eedd });
+    for (const z of [-37.3, 37.3]) {
+      for (let x = -42; x <= 42; x += 7) {
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.02, 0.12), dashMat);
+        dash.position.set(x, 0.04, z);
+        scene.add(dash);
+      }
+    }
+
+    /* ---------- boundary hedges ---------- */
+
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x4f7c3b, roughness: 1, flatShading: true });
+    function addHedge(x, z, w, d) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, d), hedgeMat);
+      m.position.set(x, 0.55, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      scene.add(m);
+    }
+    addHedge(0, 33.7, 68, 1.0);
+    addHedge(0, -33.7, 68, 1.0);
+    addHedge(33.7, 0, 1.0, 68);
+    addHedge(-33.7, 0, 1.0, 68);
+
+    /* ---------- buildings ---------- */
+
+    function makeFacadeTexture() {
+      const hue = rand(18, 48);
+      const sat = rand(9, 18);
+      const lig = rand(60, 74);
+      return canvasTexture((g, w, h) => {
+        g.fillStyle = `hsl(${hue} ${sat}% ${lig}%)`;
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 900; i++) {
+          g.fillStyle = `rgba(${Math.random() < 0.5 ? 255 : 0},${Math.random() < 0.5 ? 255 : 0},255,${rand(0.012, 0.05).toFixed(3)})`;
+          g.fillRect(rand(0, w), rand(0, h), 2, 2);
+        }
+        const cols = 4;
+        const rows = 6;
+        const cw = w / cols;
+        const ch = h / rows;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const x = c * cw + cw * 0.2;
+            const y = r * ch + ch * 0.22;
+            const ww = cw * 0.58;
+            const wh = ch * 0.5;
+            g.fillStyle = "rgba(45,44,42,0.55)";
+            g.fillRect(x - 3, y - 3, ww + 6, wh + 6);
+            if (Math.random() < 0.2) {
+              g.fillStyle = `rgba(255,214,140,${rand(0.8, 0.98).toFixed(2)})`;
+            } else {
+              g.fillStyle = `rgba(${randInt(70, 100)},${randInt(100, 130)},${randInt(130, 160)},0.92)`;
+            }
+            g.fillRect(x, y, ww, wh);
+            g.fillStyle = "rgba(255,255,255,0.22)";
+            g.fillRect(x, y, ww, 3);
+            if (Math.random() < 0.3) {
+              g.fillStyle = "rgba(250,250,255,0.22)";
+              g.fillRect(x, y, ww * 0.35, wh);
+            }
+            g.fillStyle = "rgba(255,255,255,0.18)";
+            g.fillRect(x - 3, y + wh + 2, ww + 6, 3);
+          }
+        }
+      });
+    }
+
+    function addBuilding(x, z, w, d, h, rotY = 0) {
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+      group.rotation.y = rotY;
+
+      const tex = makeFacadeTexture();
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(Math.max(1, Math.round(w / 12)), Math.max(1, Math.round(h / 24)));
+      const facade = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.93, metalness: 0.02 });
+      const roof = new THREE.MeshStandardMaterial({ color: 0x8c8579, roughness: 1 });
+
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [facade, facade, roof, roof, facade, facade]);
+      box.position.y = h / 2;
+      group.add(box);
+
+      if (Math.random() < 0.85) {
+        const band = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.94, 2.3, 0.22),
+          new THREE.MeshStandardMaterial({ color: pick([0x2f3b4c, 0x5c3b3b, 0x35503f, 0x463a5c, 0x5c4a2f]), roughness: 0.85 })
+        );
+        band.position.set(0, 1.2, d / 2 + 0.06);
+        group.add(band);
+
+        const awning = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.72, 0.12, 1.15),
+          new THREE.MeshStandardMaterial({ color: pick([0xd85c4a, 0xe6a23a, 0x3f8a72, 0xc95f8a]), roughness: 0.85 })
+        );
+        awning.position.set(0, 2.76, d / 2 + 0.52);
+        awning.rotation.x = -0.16;
+        group.add(awning);
+
+        const win = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.55, 1.1, 0.08),
+          new THREE.MeshStandardMaterial({ color: 0xffe6a8, emissive: 0xffc46a, emissiveIntensity: 0.45, roughness: 0.4 })
+        );
+        win.position.set(0, 1.42, d / 2 + 0.2);
+        group.add(win);
+      }
+
+      const ac = new THREE.Mesh(
+        new THREE.BoxGeometry(rand(1.2, 2.6), rand(0.7, 1.2), rand(1.0, 1.6)),
+        roof
+      );
+      ac.position.set(rand(-w * 0.3, w * 0.3), h + 0.5, rand(-d * 0.2, d * 0.2));
+      group.add(ac);
+
+      group.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(group);
+    }
+
+    (function buildSkyline() {
+      for (const sideZ of [-1, 1]) {
+        let x = -48;
+        while (x < 47) {
+          const w = rand(9, 16);
+          addBuilding(x + w / 2, sideZ * 45, w, 9, rand(13, 30), sideZ === 1 ? Math.PI : 0);
+          x += w + rand(1.5, 3.5);
+        }
+      }
+      for (const sideX of [-1, 1]) {
+        let z = -31;
+        while (z < 30) {
+          const w = rand(9, 15);
+          addBuilding(sideX * 45, z + w / 2, w, 9, rand(13, 27), sideX === 1 ? -Math.PI / 2 : Math.PI / 2);
+          z += w + rand(1.5, 4);
+        }
+      }
+    })();
+
+    /* ---------- trees ---------- */
+
+    const matConcrete = new THREE.MeshStandardMaterial({ color: 0xb5ab99, roughness: 1 });
+    const matSoil = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
+    const matTrunk = new THREE.MeshStandardMaterial({ color: 0x7a5334, roughness: 1 });
+    const foliageMats = [0x4f8f3b, 0x5fa348, 0x468234].map(
+      (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true })
+    );
+    const planterGeo = new THREE.CylinderGeometry(1.12, 1.2, 0.44, 18);
+    const soilGeo = new THREE.CylinderGeometry(0.95, 1.02, 0.08, 18);
+    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.3, 8);
+    const blobGeo = new THREE.IcosahedronGeometry(1, 1);
+
+    function addTree(x, z, s = 1) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.scale.setScalar(s);
+
+      const planter = new THREE.Mesh(planterGeo, matConcrete);
+      planter.position.y = 0.22;
+      const soil = new THREE.Mesh(soilGeo, matSoil);
+      soil.position.y = 0.45;
+      const trunk = new THREE.Mesh(trunkGeo, matTrunk);
+      trunk.position.y = 1.55;
+      trunk.rotation.z = rand(-0.04, 0.04);
+      g.add(planter, soil, trunk);
+
+      const blobs = [
+        [0, 3.1, 0, 1.35],
+        [0.8, 2.8, 0.25, 0.85],
+        [-0.7, 2.9, -0.3, 0.9],
+        [0.1, 2.6, -0.6, 0.72],
+      ];
+      for (const [bx, by, bz, bs] of blobs) {
+        const m = new THREE.Mesh(blobGeo, pick(foliageMats));
+        m.position.set(bx, by, bz);
+        m.scale.setScalar(bs);
+        m.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+        g.add(m);
+      }
+
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(g);
+      addObstacle(x, z, 1.22 * s);
+    }
+
+    [
+      [-22, -14, 1.1],
+      [22, -17, 0.95],
+      [-26, 17, 1.05],
+      [20, 20, 1.15],
+      [28, 2, 0.9],
+      [-28, -3, 0.95],
+    ].forEach(([x, z, s]) => addTree(x, z, s));
+
+    /* ---------- street lamps ---------- */
+
+    const lampMetal = new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.6, metalness: 0.4 });
+    const lampGlow = new THREE.MeshStandardMaterial({
+      color: 0xfff2c4,
+      emissive: 0xffe08a,
+      emissiveIntensity: 1.5,
+      roughness: 0.4,
+    });
+
+    function addLamp(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.35, 10), lampMetal);
+      base.position.y = 0.17;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.6, 8), lampMetal);
+      pole.position.y = 2.5;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.09, 0.09), lampMetal);
+      arm.position.set(0.28, 4.75, 0);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), lampGlow);
+      bulb.position.set(0.6, 4.68, 0);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.1, 0.18, 10), lampMetal);
+      cap.position.set(0.6, 4.85, 0);
+      g.add(base, pole, arm, bulb, cap);
+
+      g.traverse((o) => {
+        if (o.isMesh) o.castShadow = true;
+      });
+      scene.add(g);
+      addObstacle(x, z, 0.42);
+    }
+
+    [
+      [13, 24],
+      [-13, 24],
+      [13, -24],
+      [-13, -24],
+      [29, 7],
+      [-29, -7],
+    ].forEach(([x, z]) => addLamp(x, z));
+
+    /* ---------- benches ---------- */
+
+    function addBench(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+
+      const wood = new THREE.MeshStandardMaterial({ color: 0xb07b45, roughness: 0.9 });
+      const metal = new THREE.MeshStandardMaterial({ color: 0x343a42, roughness: 0.6, metalness: 0.4 });
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.62), wood);
+      seat.position.y = 0.55;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.1), wood);
+      back.position.set(0, 0.86, -0.3);
+      back.rotation.x = -0.12;
+      g.add(seat, back);
+
+      for (const sx of [-0.85, 0.85]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.55, 0.55), metal);
+        leg.position.set(sx, 0.27, 0);
+        g.add(leg);
+      }
+
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(g);
+      addObstacle(x, z, 0.95);
+    }
+
+    addBench(-10, 18, 0.4);
+    addBench(11, -19, -0.5);
+    addBench(-30, 23, 0.9);
+
+    /* ---------- ice-cream kiosk ---------- */
+
+    function makeSignTexture() {
+      return canvasTexture((g, w, h) => {
+        g.fillStyle = "#e94f37";
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#ffd9a1";
+        g.lineWidth = 8;
+        g.strokeRect(8, 8, w - 16, h - 16);
+        g.fillStyle = "#fff6e0";
+        g.font = "bold 58px 'Trebuchet MS', Arial";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText("МОРОЖЕНОЕ", w / 2, h / 2 + 2);
+      }, 512, 128);
+    }
+
+    const kioskSignTex = makeSignTexture();
+
+    function addKiosk(x, z, rotY) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+
+      const wall = new THREE.MeshStandardMaterial({ color: 0xf2ddb6, roughness: 0.85 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 2.4), wall);
+      body.position.y = 1.3;
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(3.9, 0.22, 2.9),
+        new THREE.MeshStandardMaterial({ color: 0x9c4a3c, roughness: 0.8 })
+      );
+      roof.position.y = 2.72;
+
+      const glass = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 1.0, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x243447, roughness: 0.25, metalness: 0.3 })
+      );
+      glass.position.set(0, 1.55, 1.22);
+
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(3.0, 0.16, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.9 })
+      );
+      counter.position.set(0, 0.95, 1.32);
+
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(3.7, 0.12, 1.2),
+        new THREE.MeshStandardMaterial({ color: 0xe94f37, roughness: 0.8 })
+      );
+      awning.position.set(0, 2.02, 1.55);
+      awning.rotation.x = -0.2;
+
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.62), new THREE.MeshBasicMaterial({ map: kioskSignTex }));
+      sign.position.set(0, 2.38, 1.222);
+
+      g.add(body, roof, glass, counter, awning, sign);
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(g);
+      addObstacle(x, z, 2.2);
+    }
+
+    addKiosk(-25, 8, Math.PI / 2);
+
+    /* ---------- parked cars (scenery behind the hedge) ---------- */
+
+    function addCar(x, z, color, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.35 });
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x22303c, roughness: 0.2, metalness: 0.55 });
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x181a1d, roughness: 0.9 });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.72, 1.78), bodyMat);
+      body.position.y = 0.7;
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 1.56), glassMat);
+      cabin.position.set(-0.15, 1.3, 0);
+      g.add(body, cabin);
+
+      for (const wx of [-1.18, 1.18]) {
+        for (const wz of [-0.87, 0.87]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 10), tireMat);
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(wx, 0.36, wz);
+          g.add(wheel);
+        }
+      }
+
+      const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xffd873, emissiveIntensity: 0.8 });
+      for (const lz of [-0.52, 0.52]) {
+        const light = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.28), lightMat);
+        light.position.set(1.86, 0.72, lz);
+        g.add(light);
+      }
+
+      g.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      scene.add(g);
+    }
+
+    addCar(-25, 37.3, 0xd2554a, 0);
+    addCar(9, 37.3, 0x3f7fbf, Math.PI);
+    addCar(29, -37.3, 0xe0b23c, 0);
+    addCar(-12, -37.3, 0x58a27a, Math.PI);
+
+    /* ---------- basement drop-off ---------- */
+
+    const BASEMENT_POS = new THREE.Vector3(-24, 0, 27.2);
+    const DELIVER_RADIUS = 2.2;
+
+    const basement = new THREE.Group();
+    basement.position.copy(BASEMENT_POS);
+    scene.add(basement);
+
+    const stairTex = canvasTexture((g, w, h) => {
+      g.fillStyle = "#0b0e12";
+      g.fillRect(0, 0, w, h);
+      const steps = 7;
+      for (let i = 0; i < steps; i++) {
+        const y = (i / steps) * h;
+        const bh = h / steps;
+        const v = Math.max(24, 92 - i * 11);
+        g.fillStyle = `rgb(${v + 15},${v + 14},${v + 11})`;
+        g.fillRect(0, y, w, Math.max(3, bh * 0.16));
+        g.fillStyle = `rgb(${Math.max(10, 34 - i * 3)},${Math.max(11, 36 - i * 3)},${Math.max(13, 41 - i * 3)})`;
+        g.fillRect(0, y + bh * 0.16, w, bh * 0.84);
+      }
+      const shade = g.createLinearGradient(0, 0, w, 0);
+      shade.addColorStop(0, "rgba(0,0,0,0.8)");
+      shade.addColorStop(0.14, "rgba(0,0,0,0)");
+      shade.addColorStop(0.86, "rgba(0,0,0,0)");
+      shade.addColorStop(1, "rgba(0,0,0,0.8)");
+      g.fillStyle = shade;
+      g.fillRect(0, 0, w, h);
+    }, 256, 256);
+
+    const stairs = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 3.4),
+      new THREE.MeshStandardMaterial({ map: stairTex, roughness: 1 })
+    );
+    stairs.rotation.x = -Math.PI / 2;
+    stairs.position.set(0, 0.028, 1.9);
+    stairs.receiveShadow = true;
+    basement.add(stairs);
+
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x918a7d, roughness: 1 });
+    const rimGeoLong = new THREE.BoxGeometry(0.26, 0.22, 3.8);
+    const rimGeoWide = new THREE.BoxGeometry(4.9, 0.22, 0.26);
+    for (const sx of [-2.32, 2.32]) {
+      const rim = new THREE.Mesh(rimGeoLong, rimMat);
+      rim.position.set(sx, 0.11, 1.9);
+      rim.castShadow = true;
+      rim.receiveShadow = true;
+      basement.add(rim);
+    }
+    const backRim = new THREE.Mesh(rimGeoWide, rimMat);
+    backRim.position.set(0, 0.11, 3.75);
+    backRim.castShadow = true;
+    backRim.receiveShadow = true;
+    basement.add(backRim);
+
+    const signTexture = canvasTexture((g, w, h) => {
+      g.fillStyle = "#0d1f17";
+      g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#54f2a2";
+      g.lineWidth = 10;
+      g.strokeRect(9, 9, w - 18, h - 18);
+      g.fillStyle = "#c9ffdc";
+      g.font = "bold 84px 'Trebuchet MS', Arial";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("ПОДВАЛ", w / 2, h * 0.43);
+      g.fillStyle = "#54f2a2";
+      g.font = "bold 28px 'Trebuchet MS', Arial";
+      g.fillText("ШТАБ «САЛКИ»   ↓", w / 2, h * 0.75);
+    }, 512, 256);
+
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x2b3a33, roughness: 0.6, metalness: 0.35 });
+    for (const sx of [-2.2, 2.2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 2.7, 8), postMat);
+      post.position.set(sx, 1.35, 3.55);
+      post.castShadow = true;
+      basement.add(post);
+    }
+
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTexture,
+      emissive: 0xffffff,
+      emissiveMap: signTexture,
+      emissiveIntensity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const basementSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.32), signMat);
+    basementSign.position.set(0, 2.45, 3.54);
+    basementSign.rotation.y = Math.PI;
+    basement.add(basementSign);
+
+    const basementRingMat = new THREE.MeshBasicMaterial({
+      color: 0x63ffb0,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const basementRing = new THREE.Mesh(new THREE.RingGeometry(1.95, 2.16, 64), basementRingMat);
+    basementRing.rotation.x = -Math.PI / 2;
+    basementRing.position.y = 0.05;
+    basement.add(basementRing);
+
+    const basementGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(1.95, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x63ffb0,
+        transparent: true,
+        opacity: 0.1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    basementGlow.rotation.x = -Math.PI / 2;
+    basementGlow.position.y = 0.045;
+    basement.add(basementGlow);
+
+    const basementBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.4, 12, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x7dffc0,
+        transparent: true,
+        opacity: 0.1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    basementBeam.position.y = 6;
+    basement.add(basementBeam);
+
+    const basementArrow = new THREE.Group();
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: 0xffd34d,
+      emissive: 0xffb300,
+      emissiveIntensity: 0.9,
+      roughness: 0.4,
+    });
+    const arrowCone = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.85, 10), arrowMat);
+    arrowCone.rotation.x = Math.PI;
+    arrowCone.position.y = -0.55;
+    const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.55, 0.15), arrowMat);
+    arrowShaft.position.y = 0.12;
+    basementArrow.add(arrowCone, arrowShaft);
+    basementArrow.position.y = 4.7;
+    basement.add(basementArrow);
+
+    /* ========================== CHARACTERS ========================== */
+
+    /* ---------- the man ---------- */
+
+    const player = new THREE.Group();
+    player.position.set(0, 0, 8);
+    player.rotation.y = Math.PI;
+    scene.add(player);
+
+    const playerParts = {};
+    let netRig;
+
+    (function buildPlayer() {
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xecc09b, roughness: 0.85 });
+      const jacketMat = new THREE.MeshStandardMaterial({ color: 0xf07a35, roughness: 0.8 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2a3a55, roughness: 0.9 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1b1e25, roughness: 0.8 });
+      const capMat = new THREE.MeshStandardMaterial({ color: 0xd23f45, roughness: 0.85 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.6 });
+
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.48, 6, 14), jacketMat);
+      torso.position.y = 1.3;
+      const hips = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.24, 0.38), pantsMat);
+      hips.position.y = 0.88;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 16), skinMat);
+      head.position.y = 2.0;
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), skinMat);
+      nose.position.set(0, 1.98, 0.3);
+      nose.scale.z = 1.35;
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.317, 20, 12, 0, TAU, 0, Math.PI * 0.52),
+        capMat
+      );
+      cap.position.y = 2.03;
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.045, 0.2), capMat);
+      brim.position.set(0, 2.05, 0.3);
+      const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.04, 0.035), darkMat);
+      mustache.position.set(0, 1.88, 0.29);
+
+      const eyes = [];
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.043, 8, 6), darkMat);
+        eye.position.set(sx * 0.11, 2.06, 0.268);
+        eye.scale.z = 0.7;
+        eyes.push(eye);
+      }
+
+      player.add(torso, hips, head, nose, cap, brim, mustache, ...eyes);
+
+      for (const side of [-1, 1]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.43, 1.56, 0);
+        const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.42, 4, 10), jacketMat);
+        sleeve.position.y = -0.3;
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), skinMat);
+        hand.position.y = -0.61;
+        pivot.add(sleeve, hand);
+        pivot.rotation.z = side * 0.06;
+        player.add(pivot);
+        playerParts[side < 0 ? "armL" : "armR"] = pivot;
+      }
+
+      for (const side of [-1, 1]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.16, 0.84, 0);
+        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.5, 4, 10), pantsMat);
+        leg.position.y = -0.36;
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.13, 0.36), shoeMat);
+        shoe.position.set(0, -0.735, 0.08);
+        pivot.add(leg, shoe);
+        player.add(pivot);
+        playerParts[side < 0 ? "legL" : "legR"] = pivot;
+      }
+
+      player.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = false;
+        }
+      });
+
+      // net
+      netRig = new THREE.Group();
+      netRig.position.set(0.52, 1.0, 0.14);
+      netRig.rotation.set(0.35, 0, 0.16);
+
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.045, 0.95, 8),
+        new THREE.MeshStandardMaterial({ color: 0x9a6434, roughness: 0.8 })
+      );
+      handle.position.y = 0.475;
+
+      const hoop = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.035, 8, 24),
+        new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.35, metalness: 0.5 })
+      );
+      hoop.position.y = 0.95;
+      hoop.rotation.x = Math.PI / 2;
+
+      const netting = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.4, 0.07, 0.66, 12, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.6,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      netting.position.y = 0.6;
+
+      netRig.add(handle, hoop, netting);
+      netRig.traverse((o) => {
+        if (o.isMesh) o.castShadow = true;
+      });
+      player.add(netRig);
+      playerParts.netRig = netRig;
+    })();
+
+    /* ---------- kids ---------- */
+
+    const KID_SKINS = [0xf3c9a3, 0xe6b088, 0xd79a6e, 0xc2854f, 0x9c6b45];
+    const KID_SHIRTS = [0xff6b6b, 0x4ecdc4, 0xffd166, 0x95e06c, 0xa78bfa, 0xff9f43, 0x6ec6ff, 0xff8fab, 0xf7f7f7];
+    const KID_PANTS = [0x33415c, 0x5b4636, 0x2f3e46, 0x6c5b7b, 0x7a4b3a, 0x3d5a80];
+    const KID_HAIRS = [0x1b1410, 0x2a1b12, 0x3d2a1a, 0x0e0d0c, 0x6b4423, 0xc99a4b];
+
+    /* backpack with peeking kids */
+
+    (function buildBackpack() {
+      const bagGroup = new THREE.Group();
+      bagGroup.position.set(0, 1.06, -0.46);
+
+      const bagBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.62, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x3f6b46, roughness: 0.9 })
+      );
+      bagBody.position.y = 0.05;
+      const bagFlap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.57, 0.2, 0.33),
+        new THREE.MeshStandardMaterial({ color: 0x33573a, roughness: 0.9 })
+      );
+      bagFlap.position.y = 0.34;
+      const buckle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.09, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0xd7b04a, roughness: 0.5, metalness: 0.5 })
+      );
+      buckle.position.set(0, 0.27, -0.18);
+      bagGroup.add(bagBody, bagFlap, buckle);
+
+      const kidHeadGeo = new THREE.SphereGeometry(0.12, 12, 9);
+      const kidHairGeo = new THREE.SphereGeometry(0.127, 12, 8, 0, TAU, 0, Math.PI * 0.55);
+      const kidEyeGeo = new THREE.SphereGeometry(0.018, 6, 5);
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.5 });
+      const bagHeads = [];
+
+      for (let i = 0; i < 6; i++) {
+        const h = new THREE.Group();
+        const skinMat = new THREE.MeshStandardMaterial({ color: pick(KID_SKINS), roughness: 0.85 });
+        const hairMat = new THREE.MeshStandardMaterial({ color: pick(KID_HAIRS), roughness: 0.9 });
+        const head = new THREE.Mesh(kidHeadGeo, skinMat);
+        const hair = new THREE.Mesh(kidHairGeo, hairMat);
+        const eL = new THREE.Mesh(kidEyeGeo, eyeMat);
+        const eR = new THREE.Mesh(kidEyeGeo, eyeMat);
+        eL.position.set(-0.042, 0.012, -0.106);
+        eR.position.set(0.042, 0.012, -0.106);
+        h.add(head, hair, eL, eR);
+        h.position.set(i % 2 ? 0.14 : -0.14, 0.39 + Math.floor(i / 2) * 0.135, 0.01);
+        h.rotation.y = (i % 2 ? -1 : 1) * rand(0.1, 0.3);
+        h.visible = false;
+        bagGroup.add(h);
+        bagHeads.push(h);
+      }
+
+      bagGroup.traverse((o) => {
+        if (o.isMesh) o.castShadow = true;
+      });
+
+      player.add(bagGroup);
+      playerParts.bagGroup = bagGroup;
+      playerParts.bagBody = bagBody;
+      playerParts.bagHeads = bagHeads;
+    })();
+
+    const kidGeo = {
+      head: new THREE.SphereGeometry(0.3, 16, 12),
+      hair: new THREE.SphereGeometry(0.315, 16, 10, 0, TAU, 0, Math.PI * 0.56),
+      body: new THREE.CapsuleGeometry(0.21, 0.36, 4, 12),
+      arm: new THREE.CapsuleGeometry(0.055, 0.2, 4, 8),
+      hand: new THREE.SphereGeometry(0.06, 8, 6),
+      leg: new THREE.CapsuleGeometry(0.065, 0.2, 4, 8),
+      eye: new THREE.SphereGeometry(0.042, 8, 6),
+      blush: new THREE.SphereGeometry(0.045, 8, 6),
+      shoe: new THREE.BoxGeometry(0.16, 0.1, 0.26),
+      pack: new THREE.BoxGeometry(0.3, 0.34, 0.14),
+      pigtail: new THREE.SphereGeometry(0.085, 10, 8),
+      mouth: new THREE.BoxGeometry(0.08, 0.022, 0.02),
+      strap: new THREE.BoxGeometry(0.05, 0.42, 0.02),
+    };
+
+    function makeKid() {
+      const g = new THREE.Group();
+      const skinMat = new THREE.MeshStandardMaterial({ color: pick(KID_SKINS), roughness: 0.85 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: pick(KID_SHIRTS), roughness: 0.85 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pick(KID_PANTS), roughness: 0.9 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: pick(KID_HAIRS), roughness: 0.9 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.6 });
+      const blushMat = new THREE.MeshStandardMaterial({ color: 0xff9aa2, roughness: 1 });
+      const mouthMat = new THREE.MeshStandardMaterial({ color: 0x7c3a3a, roughness: 0.8 });
+
+      const body = new THREE.Mesh(kidGeo.body, shirtMat);
+      body.position.y = 0.64;
+      const head = new THREE.Mesh(kidGeo.head, skinMat);
+      head.position.y = 1.1;
+      const hair = new THREE.Mesh(kidGeo.hair, hairMat);
+      hair.position.y = 1.11;
+      g.add(body, head, hair);
+
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(kidGeo.eye, darkMat);
+        eye.position.set(sx * 0.1, 1.13, 0.265);
+        eye.scale.z = 0.7;
+        const blush = new THREE.Mesh(kidGeo.blush, blushMat);
+        blush.position.set(sx * 0.18, 1.02, 0.236);
+        blush.scale.set(1, 0.55, 0.35);
+        g.add(eye, blush);
+      }
+
+      const mouth = new THREE.Mesh(kidGeo.mouth, mouthMat);
+      mouth.position.set(0, 1.0, 0.288);
+      g.add(mouth);
+
+      if (Math.random() < 0.4) {
+        for (const sx of [-1, 1]) {
+          const t = new THREE.Mesh(kidGeo.pigtail, hairMat);
+          t.position.set(sx * 0.3, 1.12, -0.02);
+          g.add(t);
+        }
+      }
+
+      if (Math.random() < 0.5) {
+        const pack = new THREE.Mesh(
+          kidGeo.pack,
+          new THREE.MeshStandardMaterial({ color: pick([0xff7b54, 0x4aa3ff, 0x8b5cf6, 0xffc94d]), roughness: 0.85 })
+        );
+        pack.position.set(0, 0.72, -0.29);
+        g.add(pack);
+        const strapMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.9 });
+        for (const sx of [-1, 1]) {
+          const strap = new THREE.Mesh(kidGeo.strap, strapMat);
+          strap.position.set(sx * 0.11, 0.72, -0.21);
+          strap.rotation.x = 0.08;
+          g.add(strap);
+        }
+      }
+
+      const legs = [];
+      const arms = [];
+
+      for (const sx of [-1, 1]) {
+        const lp = new THREE.Group();
+        lp.position.set(sx * 0.1, 0.36, 0);
+        const leg = new THREE.Mesh(kidGeo.leg, pantsMat);
+        leg.position.y = -0.17;
+        const shoe = new THREE.Mesh(kidGeo.shoe, darkMat);
+        shoe.position.set(0, -0.3, 0.03);
+        lp.add(leg, shoe);
+        g.add(lp);
+        legs.push(lp);
+
+        const ap = new THREE.Group();
+        ap.position.set(sx * 0.3, 0.84, 0);
+        ap.rotation.z = sx * 0.2;
+        const arm = new THREE.Mesh(kidGeo.arm, shirtMat);
+        arm.position.y = -0.17;
+        const hand = new THREE.Mesh(kidGeo.hand, skinMat);
+        hand.position.y = -0.34;
+        ap.add(arm, hand);
+        g.add(ap);
+        arms.push(ap);
+      }
+
+      g.traverse((o) => {
+        if (o.isMesh) o.castShadow = true;
+      });
+
+      scene.add(g);
+      return { group: g, legs, arms, baseScale: rand(0.86, 1.05) };
+    }
+
+    const KID_COUNT = 18;
+    const kids = [];
+
+    function randomSpawn(minDist) {
+      for (let i = 0; i < 40; i++) {
+        const a = rand(0, TAU);
+        const r = rand(7, 29);
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        if (Math.hypot(x - player.position.x, z - player.position.z) < minDist) continue;
+        let blocked = false;
+        for (const o of obstacles) {
+          if (Math.hypot(x - o.x, z - o.z) < o.r + 1.1) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) return new THREE.Vector3(x, 0, z);
+      }
+      return new THREE.Vector3(rand(-15, 15), 0, rand(-15, 15));
+    }
+
+    function resetKid(k, initial) {
+      const p = randomSpawn(initial ? 7 : 9);
+      k.group.position.set(p.x, 0, p.z);
+      k.group.rotation.y = rand(0, TAU);
+      k.group.visible = true;
+      k.group.scale.setScalar(initial ? k.baseScale : 0.001);
+      k.active = true;
+      k.caughtT = 0;
+      k.respawn = 0;
+      k.spawnT = initial ? 1 : 0;
+      k.phase = rand(0, TAU);
+      k.wanderT = rand(1.5, 5);
+      k.target.set(rand(-27, 27), 0, rand(-27, 27));
+    }
+
+    for (let i = 0; i < KID_COUNT; i++) {
+      const model = makeKid();
+      const k = {
+        group: model.group,
+        legs: model.legs,
+        arms: model.arms,
+        baseScale: model.baseScale,
+        active: true,
+        caughtT: 0,
+        respawn: 0,
+        spawnT: 1,
+        phase: 0,
+        wanderT: 2,
+        target: new THREE.Vector3(),
+      };
+      resetKid(k, true);
+      kids.push(k);
+    }
+
+    /* ========================== EFFECTS ========================== */
+
+    function makeGlowTexture() {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d");
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.35, "rgba(255,238,170,0.95)");
+      grad.addColorStop(1, "rgba(255,200,60,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    const MAX_PARTICLES = 400;
+    const particlePositions = new Float32Array(MAX_PARTICLES * 3);
+    const particleColors = new Float32Array(MAX_PARTICLES * 3);
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+    particleGeo.setAttribute("color", new THREE.BufferAttribute(particleColors, 3));
+    particleGeo.setDrawRange(0, 0);
+
+    const particleMat = new THREE.PointsMaterial({
+      size: 0.2,
+      map: makeGlowTexture(),
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+
+    const particlePoints = new THREE.Points(particleGeo, particleMat);
+    particlePoints.frustumCulled = false;
+    scene.add(particlePoints);
+
+    const particles = [];
+
+    function spawnCoins(pos, count) {
+      for (let i = 0; i < count; i++) {
+        if (particles.length >= MAX_PARTICLES) break;
+        particles.push({
+          x: pos.x + rand(-0.3, 0.3),
+          y: pos.y + rand(0.2, 1.3),
+          z: pos.z + rand(-0.3, 0.3),
+          vx: rand(-2.6, 2.6),
+          vy: rand(2.6, 6.2),
+          vz: rand(-2.6, 2.6),
+          life: rand(0.55, 1.05),
+          maxLife: 1.05,
+        });
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vy -= 12 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        if (p.y < 0.04) {
+          p.y = 0.04;
+          p.vy *= -0.35;
+          p.vx *= 0.65;
+          p.vz *= 0.65;
+        }
+      }
+
+      let n = 0;
+      for (const p of particles) {
+        particlePositions[n * 3] = p.x;
+        particlePositions[n * 3 + 1] = p.y;
+        particlePositions[n * 3 + 2] = p.z;
+        const fade = clamp(p.life / 0.55, 0, 1);
+        particleColors[n * 3] = 1 * fade;
+        particleColors[n * 3 + 1] = 0.82 * fade;
+        particleColors[n * 3 + 2] = 0.3 * fade;
+        n++;
+      }
+      particleGeo.setDrawRange(0, n);
+      particleGeo.attributes.position.needsUpdate = true;
+      particleGeo.attributes.color.needsUpdate = true;
+    }
+
+    /* ---------- catch rings ---------- */
+
+    const rings = [];
+
+    function spawnRing(pos, radius) {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(0.86, 1, 48),
+        new THREE.MeshBasicMaterial({
+          color: 0xffd34d,
+          transparent: true,
+          opacity: 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, 0.055, pos.z);
+      mesh.scale.setScalar(0.6);
+      mesh.userData = { t: 0, dur: 0.5, radius };
+      scene.add(mesh);
+      rings.push(mesh);
+    }
+
+    function updateRings(dt) {
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const r = rings[i];
+        const u = r.userData;
+        u.t += dt;
+        const p = Math.min(1, u.t / u.dur);
+        const s = lerp(0.6, u.radius, 1 - Math.pow(1 - p, 3));
+        r.scale.setScalar(s);
+        r.material.opacity = (1 - p) * 0.85;
+        if (p >= 1) {
+          scene.remove(r);
+          r.geometry.dispose();
+          r.material.dispose();
+          rings.splice(i, 1);
+        }
+      }
+    }
+
+    /* ---------- floating text ---------- */
+
+    const popupsLayer = $("popups");
+    const popups = [];
+    const popupVec = new THREE.Vector3();
+
+    function addPopup(pos, text, cls = "") {
+      const el = document.createElement("div");
+      el.className = "popup" + (cls ? " " + cls : "");
+      el.textContent = text;
+      popupsLayer.appendChild(el);
+      popups.push({ el, pos: pos.clone(), life: 1.25, maxLife: 1.25 });
+    }
+
+    function updatePopups(dt) {
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const p = popups[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.el.remove();
+          popups.splice(i, 1);
+          continue;
+        }
+        p.pos.y += dt * 0.8;
+        popupVec.copy(p.pos).project(camera);
+        if (popupVec.z > 1 || popupVec.z < -1) {
+          p.el.style.opacity = "0";
+          continue;
+        }
+        const x = (popupVec.x * 0.5 + 0.5) * innerWidth;
+        const y = (-popupVec.y * 0.5 + 0.5) * innerHeight;
+        const age = 1 - p.life / p.maxLife;
+        const scale = age < 0.14 ? lerp(0.55, 1.1, age / 0.14) : lerp(1.1, 1, Math.min(1, (age - 0.14) / 0.25));
+        p.el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${scale})`;
+        p.el.style.opacity = p.life < 0.35 ? (p.life / 0.35).toFixed(2) : "1";
+      }
+    }
+
+    /* ========================== GAME UI ========================== */
+
+    const up = { net: 0, backpack: 0, speed: 0, bait: 0, money: 0, cooldown: 0 };
+    const stats = { netRadius: 1.6, speed: 4.6, bait: 0, moneyMult: 1, cooldown: 0.85, capacity: 4, netLen: 1 };
+
+    let money = 0;
+    let caughtTotal = 0;
+    let combo = 0;
+    let comboTimer = 0;
+    let bestCombo = 0;
+    let cooldownLeft = 0;
+    let started = false;
+    let shopOpen = false;
+    let muted = false;
+    let cheatFree = false;
+    let walkPhase = 0;
+    let time = 0;
+    let bagTipShown = false;
+    let bagFullToastAt = -9999;
+    const carried = [];
+    const swing = { t: 0, done: false, spin: false, baseYaw: 0 };
+    const keys = new Set();
+    const stickVec = { x: 0, y: 0 };
+
+    const NET_SPIN_LEVEL = 3;
+
+    const UPGRADES = [
+      {
+        key: "net",
+        icon: "🕸️",
+        name: "Сачок",
+        desc: "Шире радиус ловли. С 3 уровня — вихрь вокруг себя!",
+        max: Infinity,
+        base: 50,
+        grow: 1.6,
+        effect: (l, m) => {
+          const cur = (1.6 + 0.5 * l).toFixed(1);
+          if (l >= m) return `Радиус: ${cur} м — максимум`;
+          return `Радиус: ${cur} → ${(1.6 + 0.5 * (l + 1)).toFixed(1)} м`;
+        },
+      },
+      {
+        key: "backpack",
+        icon: "🎒",
+        name: "Рюкзак",
+        desc: "Больше места для детишек — меньше бегать в подвал",
+        max: Infinity,
+        base: 90,
+        grow: 1.7,
+        effect: (l, m) => {
+          const cur = 4 + 2 * l;
+          if (l >= m) return `Вместимость: ${cur} детей — максимум`;
+          return `Вместимость: ${cur} → ${cur + 2} детей`;
+        },
+      },
+      {
+        key: "speed",
+        icon: "👟",
+        name: "Кроссовки",
+        desc: "Дядя Ваня бегает быстрее — дети не уйдут",
+        max: Infinity,
+        base: 40,
+        grow: 1.6,
+        effect: (l, m) => {
+          const cur = (4.6 + 0.8 * l).toFixed(1);
+          if (l >= m) return `Скорость: ${cur} — максимум`;
+          return `Скорость: ${cur} → ${(4.6 + 0.8 * (l + 1)).toFixed(1)}`;
+        },
+      },
+      {
+        key: "bait",
+        icon: "🍬",
+        name: "Конфеты",
+        desc: "Дети сами подходят к тебе, если бросить конфетку",
+        max: Infinity,
+        base: 80,
+        grow: 1.7,
+        effect: (l, m) => {
+          if (l === 0) return "Приманка: нет → 3.5 м";
+          if (l >= m) return `Приманка: ${(3.5 + 1.8 * l).toFixed(1)} м — максимум`;
+          return `Приманка: ${(3.5 + 1.8 * l).toFixed(1)} → ${(3.5 + 1.8 * (l + 1)).toFixed(1)} м`;
+        },
+      },
+      {
+        key: "money",
+        icon: "💰",
+        name: "Чутьё",
+        desc: "За доставку платят больше — бизнес идёт в гору",
+        max: Infinity,
+        base: 100,
+        grow: 1.7,
+        effect: (l, m) => {
+          if (l >= m) return `Монеты: +${l * 35}% — максимум`;
+          return `Монеты: +${l * 35}% → +${(l + 1) * 35}%`;
+        },
+      },
+      {
+        key: "cooldown",
+        icon: "⚡",
+        name: "Тренировка",
+        desc: "Сачок перезаряжается быстрее",
+        max: Infinity,
+        base: 60,
+        grow: 1.6,
+        effect: (l, m) => {
+          const cdAt = (lv) => Math.max(0.02, 0.85 * Math.pow(0.88, lv));
+          const cur = cdAt(l).toFixed(2);
+          if (l >= m) return `Перезарядка: ${cur} с — максимум`;
+          return `Перезарядка: ${cur} → ${cdAt(l + 1).toFixed(2)} с`;
+        },
+      },
+    ];
+
+    function recalc() {
+      stats.netRadius = 1.6 + 0.5 * up.net;
+      stats.speed = 4.6 + 0.8 * up.speed;
+      stats.bait = up.bait ? 3.5 + 1.8 * up.bait : 0;
+      stats.moneyMult = 1 + 0.35 * up.money;
+      stats.cooldown = Math.max(0.02, 0.85 * Math.pow(0.88, up.cooldown));
+      stats.capacity = 4 + 2 * up.backpack;
+      const netScale = 1 + 0.1 * up.net;
+      stats.netLen = 1 + 0.15 * up.net;
+      netRig.scale.set(netScale, stats.netLen, netScale);
+    }
+
+    recalc();
+
+    /* ---------- DOM ---------- */
+
+    const startEl = $("start");
+    const shopOverlay = $("shopOverlay");
+    const shopGrid = $("shopGrid");
+    const shopMoney = $("shopMoney");
+    const moneyVal = $("moneyVal");
+    const caughtVal = $("caughtVal");
+    const bagChip = $("bagChip");
+    const bagCountEl = $("bagCount");
+    const bagMaxEl = $("bagMax");
+    const bagHintEl = $("bagHint");
+    const comboBadge = $("comboBadge");
+    const netStatus = $("netStatus");
+    const netFill = $("netFill");
+    const netLabel = $("netLabel");
+    const toastEl = $("toast");
+    const muteBtn = $("muteBtn");
+    const catchBtn = $("catchBtn");
+    const cheatInput = $("cheatInput");
+    const cheatBtn = $("cheatBtn");
+
+    let toastTimer = 0;
+    function toast(msg, ms = 2200) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), ms);
+    }
+
+    /* ---------- audio ---------- */
+
+    let actx = null;
+    let master = null;
+
+    function audioInit() {
+      if (actx) {
+        if (actx.state === "suspended") actx.resume();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        actx = new AC();
+        master = actx.createGain();
+        master.gain.value = 0.3;
+        master.connect(actx.destination);
+      } catch (err) {
+        actx = null;
+      }
+    }
+
+    function tone(freq, dur = 0.12, type = "sine", vol = 0.3, slide = 0, delay = 0) {
+      if (!actx || muted) return;
+      const t0 = actx.currentTime + delay;
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t0);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g);
+      g.connect(master);
+      o.start(t0);
+      o.stop(t0 + dur + 0.03);
+    }
+
+    const sfxSwing = () => tone(560, 0.17, "triangle", 0.18, -300);
+    const sfxSpin = () => {
+      tone(170, 0.5, "sawtooth", 0.11, 620);
+      tone(360, 0.55, "sine", 0.08, 520, 0.03);
+    };
+    const sfxDeny = () => tone(170, 0.16, "sawtooth", 0.14, -50);
+    const sfxStart = () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.16, "triangle", 0.24, 0, i * 0.08));
+    const sfxBuy = () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.12, "sine", 0.24, 0, i * 0.06));
+    const sfxCheat = () => [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => tone(f, 0.18, "square", 0.14, 0, i * 0.07));
+    const sfxDeliver = () => [659, 880, 1108, 1318].forEach((f, i) => tone(f, 0.16, "triangle", 0.26, 0, i * 0.07));
+
+    function sfxCatch(n) {
+      tone(880, 0.1, "sine", 0.28);
+      tone(1320, 0.12, "sine", 0.22, 0, 0.055);
+      if (n > 1) tone(1760, 0.15, "sine", 0.18, 0, 0.12);
+    }
+
+    /* ---------- HUD / shop ---------- */
+
+    const hudCache = { money: -1, caught: -1, combo: -1, ready: null, bag: -1, bagMax: -1, bagHint: "" };
+
+    function updateHUD() {
+      const moneyText = cheatFree ? "∞" : String(money);
+      if (moneyText !== hudCache.money) {
+        moneyVal.textContent = moneyText;
+        shopMoney.textContent = moneyText;
+        hudCache.money = moneyText;
+      }
+      if (caughtTotal !== hudCache.caught) {
+        caughtVal.textContent = String(caughtTotal);
+        hudCache.caught = caughtTotal;
+      }
+
+      const cap = stats.capacity;
+      if (carried.length !== hudCache.bag || cap !== hudCache.bagMax) {
+        bagCountEl.textContent = String(carried.length);
+        bagMaxEl.textContent = String(cap);
+        bagChip.classList.toggle("has", carried.length > 0);
+        bagChip.classList.toggle("full", carried.length >= cap && carried.length > 0);
+        hudCache.bag = carried.length;
+        hudCache.bagMax = cap;
+      }
+      const bagDist = Math.round(
+        Math.hypot(player.position.x - BASEMENT_POS.x, player.position.z - BASEMENT_POS.z)
+      );
+      let bagHintText;
+      if (carried.length === 0) bagHintText = "лови детишек";
+      else if (carried.length >= cap) bagHintText = `полный · подвал ${bagDist} м`;
+      else bagHintText = `подвал ${bagDist} м`;
+      if (bagHintText !== hudCache.bagHint) {
+        bagHintEl.textContent = bagHintText;
+        hudCache.bagHint = bagHintText;
+      }
+
+      const showCombo = combo > 1 && comboTimer > 0;
+      if (showCombo) comboBadge.textContent = `КОМБО ×${combo}`;
+      const comboKey = showCombo ? combo : 0;
+      if (comboKey !== hudCache.combo) {
+        comboBadge.classList.toggle("show", showCombo);
+        hudCache.combo = comboKey;
+      }
+
+      const ready = cooldownLeft <= 0 && swing.t === 0;
+      if (ready !== hudCache.ready) {
+        netStatus.classList.toggle("cooling", !ready);
+        netLabel.textContent = ready ? "САЧОК ГОТОВ" : "ПЕРЕЗАРЯДКА…";
+        catchBtn.classList.toggle("cooling", !ready);
+        hudCache.ready = ready;
+      }
+      const prog = ready ? 1 : 1 - cooldownLeft / stats.cooldown;
+      netFill.style.transform = `scaleX(${clamp(prog, 0, 1)})`;
+    }
+
+    function updateBackpackVisual() {
+      const heads = playerParts.bagHeads || [];
+      const shown = Math.min(carried.length, heads.length);
+      heads.forEach((h, i) => {
+        h.visible = i < shown;
+      });
+      if (playerParts.bagBody) {
+        const t = Math.min(1, carried.length / Math.max(1, stats.capacity));
+        playerParts.bagBody.scale.set(1 + t * 0.14, 1 + t * 0.2, 1 + t * 0.14);
+      }
+    }
+
+    function renderShop() {
+      shopMoney.textContent = cheatFree ? "∞" : String(money);
+      shopGrid.innerHTML = "";
+      for (const u of UPGRADES) {
+        const lv = up[u.key];
+        const maxed = lv >= u.max;
+        const cost = cheatFree ? 0 : Math.round(u.base * Math.pow(u.grow, lv));
+        const card = document.createElement("div");
+        card.className = "card" + (maxed ? " maxed" : "");
+
+        let pipHtml = '<span class="lv">ур. ' + lv + "</span>";
+
+        card.innerHTML =
+          '<div class="card-top">' +
+            '<div class="card-icon">' + u.icon + "</div>" +
+            "<div>" +
+              '<div class="card-name">' + u.name + "</div>" +
+              '<div class="pips">' + pipHtml + "</div>" +
+            "</div>" +
+          "</div>" +
+          '<div class="card-desc">' + u.desc + "</div>" +
+          '<div class="card-effect">' + u.effect(lv, u.max) + "</div>" +
+          '<button class="buy"' + (maxed || money < cost ? " disabled" : "") + ">" +
+            (maxed ? "МАКС" : cheatFree ? "БЕСПЛАТНО" : "¥ " + cost) +
+          "</button>";
+
+        if (!maxed) {
+          card.querySelector(".buy").addEventListener("click", () => buy(u));
+        }
+        shopGrid.appendChild(card);
+      }
+    }
+
+    function buy(u) {
+      const lv = up[u.key];
+      if (lv >= u.max) return;
+      const cost = cheatFree ? 0 : Math.round(u.base * Math.pow(u.grow, lv));
+      if (money < cost) {
+        sfxDeny();
+        toast("Не хватает монет — лови ещё детишек!");
+        return;
+      }
+      if (!cheatFree) money -= cost;
+      up[u.key] += 1;
+      recalc();
+      updateBackpackVisual();
+      sfxBuy();
+      toast(`${u.icon} ${u.name}: уровень ${up[u.key]}`);
+      if (u.key === "net" && up.net === NET_SPIN_LEVEL) {
+        window.setTimeout(() => toast("🌀 Сачок раскручен! Теперь вихрь вокруг себя!"), 750);
+      }
+      updateHUD();
+      renderShop();
+    }
+
+    /* ---------- actions ---------- */
+
+    function startGame() {
+      if (started) return;
+      started = true;
+      startEl.classList.add("hidden");
+      audioInit();
+      sfxStart();
+      window.setTimeout(() => toast("Лови детишек сачком и неси их в подвал! 🎒"), 450);
+    }
+
+    function toggleShop(force) {
+      if (!started) return;
+      shopOpen = typeof force === "boolean" ? force : !shopOpen;
+      shopOverlay.classList.toggle("open", shopOpen);
+      if (shopOpen) {
+        keys.clear();
+        stickVec.x = 0;
+        stickVec.y = 0;
+        renderShop();
+      }
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      muteBtn.textContent = muted ? "🔇" : "🔊";
+      muteBtn.title = muted ? "Звук выключен (M)" : "Звук включён (M)";
+    }
+
+    function applyCheatCode() {
+      const code = cheatInput.value.trim();
+      if (!code) return;
+      if (code === "676767") {
+        cheatFree = true;
+        cheatInput.value = "";
+        cheatInput.blur();
+        audioInit();
+        sfxCheat();
+        toast("♾️ Чит активирован: всё в магазине бесплатно!");
+        updateHUD();
+        renderShop();
+      } else {
+        sfxDeny();
+        toast("Неверный код");
+        cheatInput.select();
+      }
+    }
+
+    function trySwing() {
+      if (!started || shopOpen || swing.t > 0 || cooldownLeft > 0) return;
+      audioInit();
+      swing.t = 0.0001;
+      swing.done = false;
+      swing.spin = up.net >= NET_SPIN_LEVEL;
+      swing.baseYaw = player.rotation.y;
+      cooldownLeft = stats.cooldown;
+      if (swing.spin) sfxSpin();
+      else sfxSwing();
+    }
+
+    /* ---------- input ---------- */
+
+    window.addEventListener("keydown", (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+
+      if (!started) {
+        if (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") startGame();
+        return;
+      }
+      if (e.repeat) return;
+
+      if (e.code === "Space") {
+        trySwing();
+        return;
+      }
+      if (e.code === "KeyB") {
+        toggleShop();
+        return;
+      }
+      if (e.code === "Escape") {
+        if (shopOpen) toggleShop(false);
+        return;
+      }
+      if (e.code === "KeyM") {
+        toggleMute();
+        return;
+      }
+      keys.add(e.code);
+    });
+
+    window.addEventListener("keyup", (e) => keys.delete(e.code));
+    window.addEventListener("blur", () => keys.clear());
+
+    const canvas = renderer.domElement;
+    let drag = null;
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!started || shopOpen) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: performance.now() };
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch (err) {}
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      cam.yaw -= dx * 0.0055;
+      cam.pitch = clamp(cam.pitch + dy * 0.004, 0.14, 1.12);
+    });
+
+    function endDrag(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const tap = drag.moved < 8 && performance.now() - drag.t < 350;
+      drag = null;
+      if (tap) trySwing();
+    }
+
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", () => {
+      drag = null;
+    });
+
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        cam.dist = clamp(cam.dist + e.deltaY * 0.01, 6.5, 17);
+      },
+      { passive: false }
+    );
+
+    /* ---------- virtual joystick ---------- */
+
+    const stickEl = $("stick");
+    const stickKnob = $("stickKnob");
+    let stickId = null;
+
+    function resetStick() {
+      stickId = null;
+      stickVec.x = 0;
+      stickVec.y = 0;
+      stickKnob.style.transform = "";
+    }
+
+    function moveStick(e) {
+      if (e.pointerId !== stickId) return;
+      const r = stickEl.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const max = r.width * 0.3;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > max) {
+        dx = (dx / d) * max;
+        dy = (dy / d) * max;
+      }
+      stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      stickVec.x = dx / max;
+      stickVec.y = -dy / max;
+    }
+
+    stickEl.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      stickId = e.pointerId;
+      try {
+        stickEl.setPointerCapture(e.pointerId);
+      } catch (err) {}
+      moveStick(e);
+    });
+    stickEl.addEventListener("pointermove", moveStick);
+    stickEl.addEventListener("pointerup", resetStick);
+    stickEl.addEventListener("pointercancel", resetStick);
+
+    catchBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      trySwing();
+    });
+
+    /* ---------- buttons ---------- */
+
+    $("startBtn").addEventListener("click", startGame);
+    $("shopBtn").addEventListener("click", () => toggleShop());
+    $("shopClose").addEventListener("click", () => toggleShop(false));
+    shopOverlay.addEventListener("pointerdown", (e) => {
+      if (e.target === shopOverlay) toggleShop(false);
+    });
+    muteBtn.addEventListener("click", toggleMute);
+    cheatBtn.addEventListener("click", applyCheatCode);
+    cheatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        applyCheatCode();
+      }
+    });
+
+    /* ========================= GAME LOOP ========================= */
+
+    const camTarget = new THREE.Vector3();
+    const camDesired = new THREE.Vector3();
+
+    const NET_BASE_X = 0.35;
+    const NET_BASE_Z = 0.16;
+
+    function resetNetPose() {
+      const netScale = 1 + 0.1 * up.net;
+      netRig.position.set(0.52, 1.0, 0.14);
+      netRig.rotation.set(NET_BASE_X, 0, NET_BASE_Z);
+      netRig.scale.set(netScale, stats.netLen, netScale);
+      playerParts.armR.rotation.z = 0.06;
+      playerParts.armL.rotation.z = -0.06;
+    }
+
+    function showBagFull() {
+      const now = performance.now();
+      if (now - bagFullToastAt > 1500) {
+        bagFullToastAt = now;
+        toast("🎒 Рюкзак полон! Отнеси детишек в подвал.");
+      }
+      const cpos = player.position.clone();
+      cpos.y += 2.5;
+      addPopup(cpos, "РЮКЗАК ПОЛОН", "combo");
+      sfxDeny();
+    }
+
+    function doCatch() {
+      const px = player.position.x;
+      const pz = player.position.z;
+      const radius = stats.netRadius;
+
+      spawnRing(player.position, radius + 0.35);
+
+      const space = stats.capacity - carried.length;
+      if (space <= 0) {
+        showBagFull();
+        return;
+      }
+
+      const caught = [];
+      for (const k of kids) {
+        if (!k.active || k.caughtT > 0) continue;
+        if (Math.hypot(k.group.position.x - px, k.group.position.z - pz) <= radius + 0.35) {
+          caught.push(k);
+        }
+      }
+      if (!caught.length) return;
+
+      const take = caught.slice(0, space);
+      const beforeTotal = caughtTotal;
+
+      combo = comboTimer > 0 ? combo + take.length : take.length;
+      comboTimer = 1.8;
+      bestCombo = Math.max(bestCombo, combo);
+      const mult = 1 + Math.min(combo, 12) * 0.1;
+
+      take.forEach((k) => {
+        const base = randInt(7, 13);
+        carried.push({ value: Math.max(1, Math.round(base * mult)) });
+        caughtTotal += 1;
+        k.caughtT = 0.0001;
+
+        const pos = k.group.position.clone();
+        pos.y += 1.4;
+        addPopup(pos, "+1 🎒", "kid");
+      });
+
+      if (carried.length >= stats.capacity) {
+        bagFullToastAt = performance.now();
+        window.setTimeout(() => toast("🎒 Рюкзак полон! Отнеси детишек в подвал."), 500);
+      } else if (!bagTipShown) {
+        bagTipShown = true;
+        window.setTimeout(() => toast("🎒 Детишки в рюкзаке. Отнеси их в подвал — там платят!"), 900);
+      }
+
+      if (take.length > 1) {
+        const cpos = player.position.clone();
+        cpos.y += 2.4;
+        addPopup(cpos, `×${take.length} В РЮКЗАК!`, "combo");
+      }
+
+      comboBadge.classList.remove("pop");
+      void comboBadge.offsetWidth;
+      comboBadge.classList.add("pop");
+
+      for (const m of [10, 25, 50, 100]) {
+        if (beforeTotal < m && caughtTotal >= m) {
+          window.setTimeout(() => toast(`🔥 Поймано ${m}! Так держать!`), 400);
+        }
+      }
+
+      updateBackpackVisual();
+      sfxCatch(take.length);
+      updateHUD();
+    }
+
+    /* ---------- basement delivery ---------- */
+
+    function deliver() {
+      if (!carried.length) return;
+      const count = carried.length;
+      let raw = 0;
+      for (const c of carried) raw += c.value;
+      const gain = Math.max(1, Math.round(raw * stats.moneyMult));
+      money += gain;
+      carried.length = 0;
+
+      updateBackpackVisual();
+      updateHUD();
+      spawnCoins(BASEMENT_POS, 26);
+      spawnRing(BASEMENT_POS, 2.6);
+
+      const p = BASEMENT_POS.clone();
+      p.y += 1.6;
+      addPopup(p, `+¥${gain}`, "big");
+      const p2 = BASEMENT_POS.clone();
+      p2.y += 2.5;
+      addPopup(p2, `ДОСТАВЛЕНО ×${count}`, "combo");
+
+      sfxDeliver();
+      toast(`📦 Доставлено ${count} — +¥${gain}!`);
+    }
+
+    let basementTime = 0;
+
+    function updateDelivery(dt) {
+      basementTime += dt;
+      const pulse = 0.5 + 0.5 * Math.sin(basementTime * 2.4);
+      basementRing.material.opacity = 0.45 + pulse * 0.4;
+      basementGlow.material.opacity = 0.06 + pulse * 0.09;
+      basementRing.scale.setScalar(1 + pulse * 0.045);
+      basementBeam.material.opacity = 0.07 + pulse * 0.06;
+      basementArrow.position.y = 4.7 + Math.sin(basementTime * 2) * 0.25;
+      basementArrow.rotation.y += dt * 0.8;
+
+      if (carried.length > 0) {
+        const d = Math.hypot(player.position.x - BASEMENT_POS.x, player.position.z - BASEMENT_POS.z);
+        if (d < DELIVER_RADIUS) deliver();
+      }
+    }
+
+
+    /* ---------- player ---------- */
+
+    const vel = { x: 0, z: 0 };
+
+    function updatePlayer(dt) {
+      let ix = 0;
+      let iz = 0;
+      if (keys.has("KeyW") || keys.has("ArrowUp")) iz += 1;
+      if (keys.has("KeyS") || keys.has("ArrowDown")) iz -= 1;
+      if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
+      if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
+      ix += stickVec.x;
+      iz += stickVec.y;
+
+      let inLen = Math.hypot(ix, iz);
+      if (inLen > 1) {
+        ix /= inLen;
+        iz /= inLen;
+        inLen = 1;
+      }
+
+      const fwdX = -Math.sin(cam.yaw);
+      const fwdZ = -Math.cos(cam.yaw);
+      const rightX = Math.cos(cam.yaw);
+      const rightZ = -Math.sin(cam.yaw);
+
+      let dx = fwdX * iz + rightX * ix;
+      let dz = fwdZ * iz + rightZ * ix;
+      const dl = Math.hypot(dx, dz);
+      if (dl > 0.001) {
+        dx /= dl;
+        dz /= dl;
+      }
+
+      const targetSpeed = stats.speed * Math.min(1, inLen);
+      vel.x = damp(vel.x, dx * targetSpeed, 12, dt);
+      vel.z = damp(vel.z, dz * targetSpeed, 12, dt);
+
+      player.position.x += vel.x * dt;
+      player.position.z += vel.z * dt;
+      pushOut(player.position, 0.42);
+
+      const spd = Math.hypot(vel.x, vel.z);
+      if (spd > 0.4) {
+        player.rotation.y = angleLerp(player.rotation.y, Math.atan2(vel.x, vel.z), 1 - Math.exp(-12 * dt));
+      }
+
+      const mv = clamp(spd / stats.speed, 0, 1);
+      walkPhase += dt * (5 + spd * 1.6);
+      const sw = Math.sin(walkPhase) * 0.72 * mv;
+
+      playerParts.legL.rotation.x = sw;
+      playerParts.legR.rotation.x = -sw;
+      playerParts.armL.rotation.x = -sw * 0.75;
+      if (swing.t <= 0) playerParts.armR.rotation.x = sw * 0.75;
+
+      player.position.y = Math.abs(Math.sin(walkPhase)) * 0.055 * mv;
+    }
+
+    /* ---------- kids ---------- */
+
+    function updateKids(dt) {
+      const px = player.position.x;
+      const pz = player.position.z;
+      const kidSpeed = 2.55 + Math.min(1.4, caughtTotal * 0.03);
+
+      for (const k of kids) {
+        if (!k.active) {
+          k.respawn -= dt;
+          if (k.respawn <= 0) resetKid(k, false);
+          continue;
+        }
+
+        if (k.caughtT > 0) {
+          k.caughtT += dt;
+          const p = k.caughtT / 0.3;
+          k.group.rotation.y += dt * 18;
+          k.group.scale.setScalar(k.baseScale * Math.max(0.001, 1 - p));
+          k.group.position.y = p * 0.9;
+          if (p >= 1) {
+            k.active = false;
+            k.group.visible = false;
+            k.respawn = rand(2.4, 4.6);
+          }
+          continue;
+        }
+
+        if (k.spawnT < 1) {
+          k.spawnT = Math.min(1, k.spawnT + dt * 4);
+          const t = 1 - Math.pow(1 - k.spawnT, 3);
+          k.group.scale.setScalar(k.baseScale * (0.35 + 0.65 * t));
+        }
+
+        const kx = k.group.position.x;
+        const kz = k.group.position.z;
+        const dx = px - kx;
+        const dz = pz - kz;
+        const dist = Math.max(0.0001, Math.hypot(dx, dz));
+
+        let mx = 0;
+        let mz = 0;
+        let speed = 0;
+        let mode = "wander";
+
+        if (dist < 2.7) mode = "flee";
+        else if (stats.bait > 0 && dist < stats.bait) mode = "lure";
+
+        if (mode === "flee") {
+          mx = -dx / dist;
+          mz = -dz / dist;
+          speed = kidSpeed + 0.5;
+        } else if (mode === "lure") {
+          if (dist > 3.3) {
+            mx = dx / dist;
+            mz = dz / dist;
+            speed = 2.1;
+          }
+        } else {
+          k.wanderT -= dt;
+          const tx = k.target.x - kx;
+          const tz = k.target.z - kz;
+          const td = Math.hypot(tx, tz);
+          if (td < 0.8 || k.wanderT <= 0) {
+            k.target.set(rand(-27, 27), 0, rand(-27, 27));
+            k.wanderT = rand(2.2, 6);
+          } else {
+            mx = tx / td;
+            mz = tz / td;
+            speed = 1.25;
+          }
+        }
+
+        if (speed > 0) {
+          k.group.position.x = clamp(kx + mx * speed * dt, -BOUND, BOUND);
+          k.group.position.z = clamp(kz + mz * speed * dt, -BOUND, BOUND);
+          k.group.rotation.y = angleLerp(k.group.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-10 * dt));
+          k.phase += dt * (5 + speed * 2.2);
+
+          const sw = Math.sin(k.phase) * 0.65;
+          k.legs[0].rotation.x = sw;
+          k.legs[1].rotation.x = -sw;
+
+          if (mode === "flee") {
+            k.arms[0].rotation.x = -2.3 + Math.sin(time * 20 + k.phase) * 0.15;
+            k.arms[1].rotation.x = -2.3 - Math.sin(time * 20 + k.phase) * 0.15;
+          } else {
+            k.arms[0].rotation.x = -sw * 0.6;
+            k.arms[1].rotation.x = sw * 0.6;
+          }
+          k.group.position.y = Math.abs(Math.sin(k.phase)) * 0.045;
+        } else {
+          k.legs[0].rotation.x = damp(k.legs[0].rotation.x, 0, 8, dt);
+          k.legs[1].rotation.x = damp(k.legs[1].rotation.x, 0, 8, dt);
+          k.arms[0].rotation.x = damp(k.arms[0].rotation.x, 0, 6, dt);
+          k.arms[1].rotation.x = damp(k.arms[1].rotation.x, 0, 6, dt);
+          k.group.position.y = Math.sin(time * 2 + k.phase) * 0.04;
+        }
+      }
+    }
+
+    /* ---------- swing / effects ---------- */
+
+    function updateSwing(dt) {
+      if (swing.t > 0) {
+        swing.t += dt;
+
+        if (swing.spin) {
+          /* ---------- spin attack: full 360° swing ---------- */
+          const p = Math.min(1, swing.t / 0.62);
+          const sp = p * p * (3 - 2 * p);
+          player.rotation.y = swing.baseYaw + sp * TAU;
+
+          const raw = Math.min(1, p * 3.2);
+          const ex = 1 - Math.pow(1 - raw, 3);
+          playerParts.armR.rotation.x = -0.08;
+          playerParts.armR.rotation.z = 0.06 + ex * (Math.PI / 2 - 0.06);
+          playerParts.armL.rotation.x = 0.2;
+          playerParts.armL.rotation.z = -0.06 - ex * 0.8;
+
+          netRig.position.set(0.52 + ex * 0.51, 1.0 + ex * 0.56, 0.14 - ex * 0.14);
+          netRig.rotation.set(NET_BASE_X * (1 - ex), 0, NET_BASE_Z - ex * (Math.PI / 2 + NET_BASE_Z));
+
+          const netScale = 1 + 0.1 * up.net;
+          const originX = 0.52 + ex * 0.51;
+          const targetLen = Math.max(stats.netLen, (stats.netRadius + 0.35 - originX) / 0.95);
+          netRig.scale.set(netScale, lerp(stats.netLen, targetLen, ex), netScale);
+
+          if (!swing.done && p >= 0.2) {
+            swing.done = true;
+            doCatch();
+          }
+          if (p >= 1) {
+            swing.t = 0;
+            swing.done = false;
+            player.rotation.y = swing.baseYaw;
+            resetNetPose();
+          }
+          return;
+        }
+
+        const p = Math.min(1, swing.t / 0.32);
+        const e = Math.sin(p * Math.PI);
+
+        netRig.rotation.x = NET_BASE_X + e * 1.15;
+        netRig.rotation.z = NET_BASE_Z + Math.sin(p * TAU) * 0.5;
+        playerParts.armR.rotation.x = -e * 1.25;
+
+        const ext = Math.min(1, p / 0.38);
+        const lenEase = 1 - Math.pow(1 - ext, 2);
+        const targetLen = Math.max(stats.netLen, (stats.netRadius + 0.35 - 0.52) / 0.95);
+        netRig.scale.y = lerp(stats.netLen, targetLen, lenEase);
+
+        if (!swing.done && p >= 0.34) {
+          swing.done = true;
+          doCatch();
+        }
+        if (p >= 1) {
+          swing.t = 0;
+          swing.done = false;
+          netRig.rotation.x = NET_BASE_X;
+          netRig.rotation.z = NET_BASE_Z;
+          netRig.scale.y = stats.netLen;
+        }
+      } else {
+        netRig.position.set(0.52, 1.0, 0.14);
+        netRig.rotation.x = NET_BASE_X + Math.sin(time * 1.7) * 0.025;
+        netRig.rotation.z = NET_BASE_Z;
+        netRig.scale.y = stats.netLen;
+        if (playerParts.armR.rotation.z !== 0.06) {
+          playerParts.armR.rotation.z = damp(playerParts.armR.rotation.z, 0.06, 14, dt);
+        }
+        if (playerParts.armL.rotation.z !== -0.06) {
+          playerParts.armL.rotation.z = damp(playerParts.armL.rotation.z, -0.06, 14, dt);
+        }
+      }
+    }
+
+    function updateEffects(dt) {
+      updateParticles(dt);
+      updateRings(dt);
+    }
+
+    /* ---------- camera ---------- */
+
+    function updateCamera(dt, snap = false) {
+      if (!started) cam.yaw += dt * 0.05;
+
+      camTarget.set(player.position.x, player.position.y + 1.45, player.position.z);
+      const cp = Math.cos(cam.pitch);
+      camDesired.set(
+        camTarget.x + Math.sin(cam.yaw) * cp * cam.dist,
+        camTarget.y + Math.sin(cam.pitch) * cam.dist,
+        camTarget.z + Math.cos(cam.yaw) * cp * cam.dist
+      );
+      camDesired.x = clamp(camDesired.x, -39, 39);
+      camDesired.z = clamp(camDesired.z, -39, 39);
+      camDesired.y = Math.max(camDesired.y, 1.25);
+
+      if (snap) camera.position.copy(camDesired);
+      else camera.position.lerp(camDesired, 1 - Math.exp(-9 * dt));
+
+      camera.lookAt(camTarget);
+    }
+
+    /* ---------- resize / loop ---------- */
+
+    window.addEventListener("resize", () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    let lastT = performance.now();
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
+      lastT = now;
+      time += dt;
+
+      if (!shopOpen) {
+        if (cooldownLeft > 0) cooldownLeft = Math.max(0, cooldownLeft - dt);
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) combo = 0;
+        }
+        if (started) updatePlayer(dt);
+        updateKids(dt);
+        updateDelivery(dt);
+        updateSwing(dt);
+        updateEffects(dt);
+      }
+
+      updateCamera(dt);
+      updatePopups(dt);
+      updateHUD();
+      renderer.render(scene, camera);
+    }
+
+    updateCamera(0, true);
+    renderShop();
+    updateHUD();
+    requestAnimationFrame(frame);
+    window.__gameReady = true;
+    window.__game = {
+      scene,
+      camera,
+      renderer,
+      player,
+      kids,
+      stats,
+      up,
+      basement: BASEMENT_POS.clone(),
+      carriedKids: carried,
+      state: () => ({ money, caughtTotal, combo, cooldownLeft, started, shopOpen, bestCombo, carried: carried.length, capacity: stats.capacity }),
+      give: (n) => {
+        money += n;
+        updateHUD();
+        if (shopOpen) renderShop();
+      },
+      startGame,
+      trySwing,
+      toggleShop,
+      frame,
+    };
+  </script>
+</body>
+</html>
