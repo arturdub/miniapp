@@ -2,9 +2,26 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+  />
+  <meta name="theme-color" content="#0c1220" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>САЧОК — 3D аркада</title>
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    /* Telegram WebApp SDK нужен только внутри Telegram — не тормозим обычный браузер */
+    (function () {
+      var inTg =
+        !!window.TelegramWebviewProxy ||
+        /tgWebApp/i.test(location.hash + location.search) ||
+        /Telegram/i.test(navigator.userAgent);
+      if (inTg) document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+    })();
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -41,8 +58,13 @@
     </div>
 
     <div id="touchControls">
-      <div id="stick"><div id="stickKnob"></div></div>
-      <button id="catchBtn">САЧОК</button>
+      <div id="stick" aria-label="Джойстик движения"><div id="stickKnob"></div></div>
+      <div id="touchActions">
+        <button id="touchShopBtn" class="touch-shop" type="button" aria-label="Открыть магазин">
+          <span>🛒</span> МАГАЗИН
+        </button>
+        <button id="catchBtn" type="button" aria-label="Взмах сачком">САЧОК</button>
+      </div>
     </div>
 
     <div id="popups"></div>
@@ -55,11 +77,17 @@
       <div class="kicker">3D АРКАДА</div>
       <h1>САЧОК</h1>
       <p>Дядя Ваня вышел на улицу. Дети играют в салки — лови их сачком, складывай в рюкзак и относи в подвал-штаб. За каждого дают монеты!</p>
-      <div class="controls">
+      <div class="controls desktop-controls">
         <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> движение</div>
         <div><kbd>Пробел</kbd> / <kbd>ЛКМ</kbd> сачок</div>
         <div><span class="keys">🖱️</span> вращение камеры</div>
         <div><kbd>B</kbd> магазин улучшений</div>
+      </div>
+      <div class="controls touch-controls">
+        <div><span class="keys">🕹️</span> джойстик — движение</div>
+        <div><span class="keys">🥅</span> САЧОК — взмах</div>
+        <div><span class="keys">👆</span> тяни экран — камера</div>
+        <div><span class="keys">🛒</span> магазин — кнопка справа</div>
       </div>
       <button id="startBtn" class="cta">ПОГНАЛИ</button>
       <div class="fine">Рюкзак вмещает 4 ребёнка. Заходи в зелёный круг у подвала, чтобы сдать их и получить деньги. Рюкзак можно прокачать в магазине.</div>
@@ -130,8 +158,53 @@
     }
 
     const BOUND = 32.4;
-    const isTouch = window.matchMedia("(pointer: coarse)").matches;
-    if (isTouch) document.body.classList.add("touch");
+    const coarsePointer = window.matchMedia("(pointer: coarse)");
+
+    function syncTouchMode() {
+      const touch = coarsePointer.matches || (navigator.maxTouchPoints > 0 && innerWidth < 1100);
+      document.body.classList.toggle("touch", touch);
+    }
+
+    syncTouchMode();
+    if (coarsePointer.addEventListener) coarsePointer.addEventListener("change", syncTouchMode);
+    window.addEventListener("orientationchange", () => window.setTimeout(syncTouchMode, 120));
+
+    /* ----------------------- Telegram Mini App ----------------------- */
+
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    const inTelegram = !!(tg && (tg.initData || tg.initDataUnsafe?.user || (tg.platform && tg.platform !== "unknown")));
+
+    function tgSafe(fn) {
+      try {
+        return fn();
+      } catch (err) {
+        return null;
+      }
+    }
+
+    if (inTelegram) {
+      document.body.classList.add("telegram");
+      tgSafe(() => tg.ready());
+      tgSafe(() => tg.expand());
+      tgSafe(() => tg.disableVerticalSwipes());
+      tgSafe(() => tg.setHeaderColor("#0c1220"));
+      tgSafe(() => tg.setBackgroundColor("#0c1220"));
+      tgSafe(() => tg.setBottomBarColor?.("#0c1220"));
+      tgSafe(() => tg.BackButton?.hide());
+    }
+
+    function haptic(kind = "light") {
+      if (!inTelegram) return;
+      const h = tg?.HapticFeedback;
+      if (!h) return;
+      tgSafe(() => {
+        if (kind === "success" || kind === "error" || kind === "warning") {
+          h.notificationOccurred(kind);
+        } else {
+          h.impactOccurred(kind);
+        }
+      });
+    }
 
     /* ---------- renderer / scene / camera ---------- */
 
@@ -1540,6 +1613,7 @@
     const toastEl = $("toast");
     const muteBtn = $("muteBtn");
     const catchBtn = $("catchBtn");
+    const touchShopBtn = $("touchShopBtn");
     const cheatInput = $("cheatInput");
     const cheatBtn = $("cheatBtn");
 
@@ -1721,6 +1795,7 @@
       up[u.key] += 1;
       recalc();
       updateBackpackVisual();
+      haptic("medium");
       sfxBuy();
       toast(`${u.icon} ${u.name}: уровень ${up[u.key]}`);
       if (u.key === "net" && up.net === NET_SPIN_LEVEL) {
@@ -1737,8 +1812,27 @@
       started = true;
       startEl.classList.add("hidden");
       audioInit();
+      haptic("medium");
+      if (inTelegram) {
+        tgSafe(() => {
+          const fullscreen = tg.requestFullscreen?.();
+          if (fullscreen && fullscreen.catch) fullscreen.catch(() => {});
+        });
+        window.setTimeout(resizeGame, 350);
+      }
       sfxStart();
-      window.setTimeout(() => toast("Лови детишек сачком и неси их в подвал! 🎒"), 450);
+      window.setTimeout(() => {
+        if (document.body.classList.contains("touch")) {
+          toast("🕹️ Джойстик слева, САЧОК справа. Лови детишек!");
+        } else {
+          toast("Лови детишек сачком и неси их в подвал! 🎒");
+        }
+      }, 450);
+    }
+
+    function syncBackButton() {
+      if (!inTelegram || !tg?.BackButton) return;
+      tgSafe(() => (shopOpen ? tg.BackButton.show() : tg.BackButton.hide()));
     }
 
     function toggleShop(force) {
@@ -1747,10 +1841,11 @@
       shopOverlay.classList.toggle("open", shopOpen);
       if (shopOpen) {
         keys.clear();
-        stickVec.x = 0;
-        stickVec.y = 0;
+        resetStick();
         renderShop();
       }
+      syncBackButton();
+      haptic("light");
     }
 
     function toggleMute() {
@@ -1767,11 +1862,13 @@
         cheatInput.value = "";
         cheatInput.blur();
         audioInit();
+        haptic("success");
         sfxCheat();
         toast("♾️ Чит активирован: всё в магазине бесплатно!");
         updateHUD();
         renderShop();
       } else {
+        haptic("error");
         sfxDeny();
         toast("Неверный код");
         cheatInput.select();
@@ -1786,6 +1883,7 @@
       swing.spin = up.net >= NET_SPIN_LEVEL;
       swing.baseYaw = player.rotation.y;
       cooldownLeft = stats.cooldown;
+      haptic(swing.spin ? "medium" : "light");
       if (swing.spin) sfxSpin();
       else sfxSwing();
     }
@@ -1875,11 +1973,13 @@
     const stickKnob = $("stickKnob");
     let stickId = null;
 
-    function resetStick() {
+    function resetStick(e) {
+      if (e && e.pointerId !== undefined && e.pointerId !== stickId) return;
       stickId = null;
       stickVec.x = 0;
       stickVec.y = 0;
       stickKnob.style.transform = "";
+      stickEl.classList.remove("active");
     }
 
     function moveStick(e) {
@@ -1896,13 +1996,21 @@
         dy = (dy / d) * max;
       }
       stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-      stickVec.x = dx / max;
-      stickVec.y = -dy / max;
+
+      const rawX = dx / max;
+      const rawY = -dy / max;
+      const len = Math.hypot(rawX, rawY);
+      const dead = 0.12;
+      const k = len > dead ? (len - dead) / (1 - dead) / len : 0;
+      stickVec.x = rawX * k;
+      stickVec.y = rawY * k;
     }
 
     stickEl.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      if (stickId !== null) return;
       stickId = e.pointerId;
+      stickEl.classList.add("active");
       try {
         stickEl.setPointerCapture(e.pointerId);
       } catch (err) {}
@@ -1911,6 +2019,7 @@
     stickEl.addEventListener("pointermove", moveStick);
     stickEl.addEventListener("pointerup", resetStick);
     stickEl.addEventListener("pointercancel", resetStick);
+    stickEl.addEventListener("lostpointercapture", resetStick);
 
     catchBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -1921,11 +2030,24 @@
 
     $("startBtn").addEventListener("click", startGame);
     $("shopBtn").addEventListener("click", () => toggleShop());
+    touchShopBtn.addEventListener("click", () => toggleShop());
     $("shopClose").addEventListener("click", () => toggleShop(false));
     shopOverlay.addEventListener("pointerdown", (e) => {
       if (e.target === shopOverlay) toggleShop(false);
     });
     muteBtn.addEventListener("click", toggleMute);
+
+    if (inTelegram && tg?.BackButton) {
+      tgSafe(() =>
+        tg.BackButton.onClick(() => {
+          if (shopOpen) toggleShop(false);
+        })
+      );
+    }
+
+    window.addEventListener("contextmenu", (e) => {
+      if (document.body.classList.contains("touch")) e.preventDefault();
+    });
     cheatBtn.addEventListener("click", applyCheatCode);
     cheatInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1956,6 +2078,7 @@
       const now = performance.now();
       if (now - bagFullToastAt > 1500) {
         bagFullToastAt = now;
+        haptic("error");
         toast("🎒 Рюкзак полон! Отнеси детишек в подвал.");
       }
       const cpos = player.position.clone();
@@ -1988,6 +2111,7 @@
 
       const take = caught.slice(0, space);
       const beforeTotal = caughtTotal;
+      haptic(take.length > 1 ? "medium" : "light");
 
       combo = comboTimer > 0 ? combo + take.length : take.length;
       comboTimer = 1.8;
@@ -2057,6 +2181,7 @@
       p2.y += 2.5;
       addPopup(p2, `ДОСТАВЛЕНО ×${count}`, "combo");
 
+      haptic("success");
       sfxDeliver();
       toast(`📦 Доставлено ${count} — +¥${gain}!`);
     }
@@ -2346,12 +2471,19 @@
 
     /* ---------- resize / loop ---------- */
 
-    window.addEventListener("resize", () => {
-      camera.aspect = innerWidth / innerHeight;
+    function resizeGame() {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(innerWidth, innerHeight);
-    });
+      renderer.setSize(w, h);
+    }
+
+    window.addEventListener("resize", resizeGame);
+    window.addEventListener("orientationchange", () => window.setTimeout(resizeGame, 180));
+    window.addEventListener("pageshow", resizeGame);
+    if (inTelegram) tgSafe(() => tg.onEvent?.("viewportChanged", resizeGame));
 
     let lastT = performance.now();
 

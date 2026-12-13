@@ -18,11 +18,13 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: #0c1220;
   font-family: "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif;
   color: #f2f6ff;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -70,8 +72,13 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 18px;
   gap: 12px;
+  padding: 18px;
+  padding:
+    calc(18px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)))
+    calc(18px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)))
+    18px
+    calc(18px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
 }
 
 .hud-left,
@@ -237,6 +244,11 @@ body {
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
 }
 
+button,
+input {
+  touch-action: manipulation;
+}
+
 kbd {
   display: inline-block;
   min-width: 22px;
@@ -284,6 +296,7 @@ kbd {
   position: absolute;
   left: 50%;
   bottom: 20px;
+  bottom: calc(20px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -413,6 +426,11 @@ kbd {
   display: grid;
   place-items: center;
   padding: 20px;
+  padding:
+    calc(20px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)))
+    calc(20px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)))
+    calc(20px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))
+    calc(20px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
   background: radial-gradient(circle at 50% 38%, rgba(18, 28, 46, 0.2), rgba(4, 8, 15, 0.82));
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
@@ -427,6 +445,10 @@ kbd {
 
 .start-card {
   width: min(560px, 94vw);
+  max-height: 94vh;
+  max-height: 94dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 30px 30px 24px;
   text-align: center;
   animation: rise 0.6s cubic-bezier(0.2, 1.2, 0.3, 1) both;
@@ -476,6 +498,18 @@ kbd {
   gap: 8px;
   margin: 0 0 20px;
   text-align: left;
+}
+
+.touch-controls {
+  display: none;
+}
+
+body.touch .desktop-controls {
+  display: none;
+}
+
+body.touch .touch-controls {
+  display: grid;
 }
 
 .controls > div {
@@ -593,6 +627,8 @@ kbd {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 2px 4px 2px 2px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
@@ -772,10 +808,17 @@ kbd {
   left: 0;
   right: 0;
   bottom: 18px;
+  bottom: calc(18px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
   display: none;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 16px;
   padding: 0 20px;
+  padding:
+    0
+    calc(20px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)))
+    0
+    calc(20px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
   pointer-events: none;
   z-index: 14;
 }
@@ -788,14 +831,37 @@ body.touch #hint {
   display: none;
 }
 
+body.touch .hud-left,
+body.touch .hud-right {
+  gap: 6px;
+}
+
+body.touch .hud-left {
+  max-width: calc(100vw - 118px);
+}
+
+body.touch .chip {
+  padding: 5px 11px;
+  font-size: 12.5px;
+}
+
+body.touch .shop-btn kbd {
+  display: none;
+}
+
 body.touch #netStatusWrap {
-  top: 14px;
+  top: calc(148px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)));
   bottom: auto;
-  width: min(300px, 56vw);
+  width: min(330px, 72vw);
 }
 
 body.touch #comboBadge {
-  top: 76px;
+  top: calc(192px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)));
+}
+
+body.touch #toast {
+  bottom: 200px;
+  bottom: calc(200px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
 }
 
 #stick {
@@ -820,6 +886,11 @@ body.touch #comboBadge {
   border: 1px dashed rgba(255, 255, 255, 0.14);
 }
 
+#stick.active {
+  border-color: rgba(255, 211, 77, 0.45);
+  background: rgba(18, 28, 46, 0.7);
+}
+
 #stickKnob {
   position: absolute;
   left: 50%;
@@ -831,6 +902,48 @@ body.touch #comboBadge {
   background: radial-gradient(circle at 34% 30%, #fff6c2, #ffd34d 55%, #e6a000);
   box-shadow: 0 5px 14px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+}
+
+#touchActions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.touch-shop {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 96px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 19, 32, 0.78);
+  color: #e9f1ff;
+  font: inherit;
+  font-weight: 900;
+  font-size: 10.5px;
+  letter-spacing: 0.7px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  touch-action: none;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.touch-shop span {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.touch-shop:active {
+  transform: scale(0.95);
+  background: rgba(32, 46, 70, 0.9);
 }
 
 #catchBtn {
@@ -890,11 +1003,26 @@ body.touch #comboBadge {
   #shopOverlay {
     align-items: end;
     padding: 10px;
+    padding:
+      10px
+      calc(10px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)))
+      calc(10px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))
+      calc(10px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
   }
 
   .shop {
     max-height: 92vh;
+    max-height: 92dvh;
     padding: 16px;
+  }
+
+  .buy {
+    min-height: 44px;
+  }
+
+  .cheat-input,
+  .cheat-btn {
+    min-height: 42px;
   }
 
   .shop-grid {
@@ -946,5 +1074,61 @@ body.touch #comboBadge {
 
   #toast {
     bottom: 168px;
+  }
+}
+
+@media (max-height: 560px) {
+  #start {
+    padding: 10px;
+    padding:
+      calc(10px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)))
+      calc(10px + max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)))
+      calc(10px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)))
+      calc(10px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
+  }
+
+  .start-card {
+    max-height: 96vh;
+    max-height: 96dvh;
+    padding: 16px 20px 14px;
+  }
+
+  .start-card h1 {
+    margin: 2px 0 6px;
+    font-size: clamp(38px, 7vw, 58px);
+  }
+
+  .start-card p {
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .controls {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .controls > div {
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+
+  .cta {
+    padding: 10px 24px;
+    font-size: 16px;
+  }
+
+  .fine {
+    margin-top: 8px;
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+}
+
+@media (max-height: 520px) {
+  body.touch #toast {
+    bottom: calc(112px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
+    max-width: 72vw;
   }
 }
