@@ -45,7 +45,10 @@
         </div>
       </div>
       <div class="hud-right">
-        <button id="muteBtn" class="icon-btn" title="Звук (M)">🔊</button>
+        <div class="hud-actions">
+          <button id="leaderboardBtn" class="icon-btn" title="Таблица лидеров (L)" aria-label="Таблица лидеров">🏆</button>
+          <button id="muteBtn" class="icon-btn" title="Звук (M)">🔊</button>
+        </div>
         <button id="shopBtn" class="shop-btn">🛒 Магазин <kbd>B</kbd></button>
       </div>
     </div>
@@ -60,6 +63,9 @@
     <div id="touchControls">
       <div id="stick" aria-label="Джойстик движения"><div id="stickKnob"></div></div>
       <div id="touchActions">
+        <button id="touchLbBtn" class="touch-shop touch-lb" type="button" aria-label="Открыть таблицу лидеров">
+          <span>🏆</span> ЛИДЕРЫ
+        </button>
         <button id="touchShopBtn" class="touch-shop" type="button" aria-label="Открыть магазин">
           <span>🛒</span> МАГАЗИН
         </button>
@@ -77,20 +83,41 @@
       <div class="kicker">3D АРКАДА</div>
       <h1>САЧОК</h1>
       <p>Дядя Ваня вышел на улицу. Дети играют в салки — лови их сачком, складывай в рюкзак и относи в подвал-штаб. За каждого дают монеты!</p>
+
+      <div class="name-box">
+        <label class="name-label" for="playerNameInput">Твоё имя для таблицы лидеров</label>
+        <div class="name-row">
+          <input
+            id="playerNameInput"
+            class="name-input"
+            type="text"
+            maxlength="24"
+            placeholder="Например: Дядя Ваня"
+            autocomplete="nickname"
+            aria-label="Имя игрока"
+          />
+          <button id="saveNameBtn" class="name-save" type="button">СОХРАНИТЬ</button>
+        </div>
+        <div id="nameStatus" class="name-status">Укажи имя — и твой рекорд попадёт в таблицу лидеров.</div>
+      </div>
+
       <div class="controls desktop-controls">
         <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> движение</div>
         <div><kbd>Пробел</kbd> / <kbd>ЛКМ</kbd> сачок</div>
         <div><span class="keys">🖱️</span> вращение камеры</div>
-        <div><kbd>B</kbd> магазин улучшений</div>
+        <div><kbd>B</kbd> магазин · <kbd>L</kbd> лидеры</div>
       </div>
       <div class="controls touch-controls">
         <div><span class="keys">🕹️</span> джойстик — движение</div>
         <div><span class="keys">🥅</span> САЧОК — взмах</div>
         <div><span class="keys">👆</span> тяни экран — камера</div>
-        <div><span class="keys">🛒</span> магазин — кнопка справа</div>
+        <div><span class="keys">🏆</span> лидеры / 🛒 магазин</div>
       </div>
-      <button id="startBtn" class="cta">ПОГНАЛИ</button>
-      <div class="fine">Рюкзак вмещает 4 ребёнка. Заходи в зелёный круг у подвала, чтобы сдать их и получить деньги. Рюкзак можно прокачать в магазине.</div>
+      <div class="start-actions">
+        <button id="startBtn" class="cta">ПОГНАЛИ</button>
+        <button id="startLbBtn" class="ghost-btn" type="button">🏆 Таблица лидеров</button>
+      </div>
+      <div class="fine">Рюкзак вмещает 4 ребёнка. Заходи в зелёный круг у подвала, чтобы сдать их и получить деньги. Рекорд по заработку сохраняется в таблице лидеров.</div>
     </div>
   </div>
 
@@ -119,6 +146,56 @@
         <button id="cheatBtn" class="cheat-btn" type="button">ОК</button>
       </div>
       <div class="shop-foot">Дети играют в салки, а подвал — их штаб. Сдал детишек — получил монеты. Все довольны 😄</div>
+    </div>
+  </div>
+
+  <div id="lbOverlay">
+    <div class="shop panel lb-panel">
+      <div class="shop-head">
+        <div>
+          <div class="kicker">РЕЙТИНГ</div>
+          <h2>Таблица лидеров</h2>
+        </div>
+        <button id="lbClose" class="icon-btn" title="Закрыть">✕</button>
+      </div>
+
+      <div class="lb-summary">
+        <div class="lb-summary-card">
+          <div class="lb-label">Игрок</div>
+          <div id="lbPlayerName" class="lb-value">—</div>
+        </div>
+        <div class="lb-summary-card">
+          <div class="lb-label">Твой заработок</div>
+          <div class="lb-value"><span class="coin small">¥</span><span id="lbScore">0</span></div>
+        </div>
+        <div class="lb-summary-card">
+          <div class="lb-label">Поймано</div>
+          <div id="lbKids" class="lb-value">0</div>
+        </div>
+      </div>
+
+      <div class="lb-actions">
+        <button id="lbSubmitBtn" class="buy lb-submit" type="button">СОХРАНИТЬ РЕКОРД</button>
+        <button id="lbRefreshBtn" class="ghost-btn lb-refresh" type="button">ОБНОВИТЬ</button>
+      </div>
+      <div id="lbStatus" class="lb-status">Введи имя на старте, чтобы попасть в таблицу лидеров.</div>
+
+      <div class="lb-table-wrap">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Имя</th>
+              <th>Заработал</th>
+              <th>Дети</th>
+            </tr>
+          </thead>
+          <tbody id="lbBody">
+            <tr><td colspan="4" class="lb-empty">Пока пусто. Будь первым!</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="shop-foot">В рейтинг попадает лучший заработок с детей. Для участия нужно имя.</div>
     </div>
   </div>
 
@@ -1473,6 +1550,7 @@
     const stats = { netRadius: 1.6, speed: 4.6, bait: 0, moneyMult: 1, cooldown: 0.85, capacity: 4, netLen: 1 };
 
     let money = 0;
+    let totalEarned = 0;
     let caughtTotal = 0;
     let combo = 0;
     let comboTimer = 0;
@@ -1480,12 +1558,17 @@
     let cooldownLeft = 0;
     let started = false;
     let shopOpen = false;
+    let lbOpen = false;
     let muted = false;
     let cheatFree = false;
     let walkPhase = 0;
     let time = 0;
     let bagTipShown = false;
     let bagFullToastAt = -9999;
+    let playerName = (localStorage.getItem("sachok_name") || "").trim();
+    let lbItems = [];
+    let lbSubmitBusy = false;
+    let lbLastSubmitAt = 0;
     const carried = [];
     const swing = { t: 0, done: false, spin: false, baseYaw: 0 };
     const keys = new Set();
@@ -1614,8 +1697,23 @@
     const muteBtn = $("muteBtn");
     const catchBtn = $("catchBtn");
     const touchShopBtn = $("touchShopBtn");
+    const touchLbBtn = $("touchLbBtn");
     const cheatInput = $("cheatInput");
     const cheatBtn = $("cheatBtn");
+    const playerNameInput = $("playerNameInput");
+    const saveNameBtn = $("saveNameBtn");
+    const nameStatus = $("nameStatus");
+    const startLbBtn = $("startLbBtn");
+    const leaderboardBtn = $("leaderboardBtn");
+    const lbOverlay = $("lbOverlay");
+    const lbClose = $("lbClose");
+    const lbBody = $("lbBody");
+    const lbStatus = $("lbStatus");
+    const lbScore = $("lbScore");
+    const lbKids = $("lbKids");
+    const lbPlayerName = $("lbPlayerName");
+    const lbSubmitBtn = $("lbSubmitBtn");
+    const lbRefreshBtn = $("lbRefreshBtn");
 
     let toastTimer = 0;
     function toast(msg, ms = 2200) {
@@ -1809,6 +1907,12 @@
 
     function startGame() {
       if (started) return;
+      const typedName = cleanName(playerNameInput.value);
+      if (typedName) {
+        playerName = typedName;
+        localStorage.setItem("sachok_name", playerName);
+        syncPlayerNameUI();
+      }
       started = true;
       startEl.classList.add("hidden");
       audioInit();
@@ -1828,16 +1932,23 @@
           toast("Лови детишек сачком и неси их в подвал! 🎒");
         }
       }, 450);
+      if (!playerName) {
+        window.setTimeout(() => toast("Введи имя на старте, чтобы попасть в таблицу лидеров"), 2200);
+      } else {
+        loadLeaderboard();
+      }
     }
 
     function syncBackButton() {
       if (!inTelegram || !tg?.BackButton) return;
-      tgSafe(() => (shopOpen ? tg.BackButton.show() : tg.BackButton.hide()));
+      tgSafe(() => ((shopOpen || lbOpen) ? tg.BackButton.show() : tg.BackButton.hide()));
     }
 
     function toggleShop(force) {
       if (!started) return;
-      shopOpen = typeof force === "boolean" ? force : !shopOpen;
+      const next = typeof force === "boolean" ? force : !shopOpen;
+      if (next && lbOpen) toggleLeaderboard(false);
+      shopOpen = next;
       shopOverlay.classList.toggle("open", shopOpen);
       if (shopOpen) {
         keys.clear();
@@ -1875,6 +1986,170 @@
       }
     }
 
+    /* ---------- leaderboard / name ---------- */
+
+    const API_BASE = String(window.SACHOK_API_BASE || localStorage.getItem("sachok_api_base") || "").replace(/\/+$/, "");
+    const apiUrl = (path) => API_BASE + path;
+
+    function cleanName(raw) {
+      return String(raw || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .slice(0, 24);
+    }
+
+    function setNameStatus(msg, kind = "") {
+      nameStatus.textContent = msg;
+      nameStatus.className = "name-status" + (kind ? " " + kind : "");
+    }
+
+    function setLbStatus(msg, kind = "") {
+      lbStatus.textContent = msg;
+      lbStatus.className = "lb-status" + (kind ? " " + kind : "");
+    }
+
+    function syncPlayerNameUI() {
+      if (playerNameInput && playerNameInput.value !== playerName) playerNameInput.value = playerName;
+      lbPlayerName.textContent = playerName || "Без имени";
+      lbScore.textContent = String(totalEarned);
+      lbKids.textContent = String(caughtTotal);
+      if (playerName) {
+        setNameStatus(`Имя сохранено: ${playerName}`, "ok");
+      } else {
+        setNameStatus("Укажи имя — и твой рекорд попадёт в таблицу лидеров.");
+      }
+    }
+
+    function savePlayerName(showToast = true) {
+      const next = cleanName(playerNameInput.value);
+      if (next.length < 2) {
+        setNameStatus("Имя слишком короткое. Нужно хотя бы 2 символа.", "err");
+        if (showToast) toast("Введи имя (минимум 2 символа)");
+        playerNameInput.focus();
+        return false;
+      }
+      playerName = next;
+      localStorage.setItem("sachok_name", playerName);
+      syncPlayerNameUI();
+      if (showToast) toast(`Имя сохранено: ${playerName}`);
+      return true;
+    }
+
+    function renderLeaderboard(items) {
+      lbItems = Array.isArray(items) ? items : [];
+      lbBody.innerHTML = "";
+      if (!lbItems.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.className = "lb-empty";
+        td.textContent = "Пока пусто. Будь первым!";
+        tr.appendChild(td);
+        lbBody.appendChild(tr);
+        return;
+      }
+      for (const item of lbItems) {
+        const tr = document.createElement("tr");
+        const isMe = playerName && item.name && item.name.toLowerCase() === playerName.toLowerCase();
+        if (isMe) tr.className = "me";
+        const cells = [String(item.rank ?? ""), item.name ?? "—", `¥ ${item.score ?? 0}`, String(item.kids ?? 0)];
+        for (const value of cells) {
+          const td = document.createElement("td");
+          td.textContent = value;
+          tr.appendChild(td);
+        }
+        lbBody.appendChild(tr);
+      }
+    }
+
+    async function loadLeaderboard() {
+      try {
+        const res = await fetch(apiUrl("/api/leaderboard?limit=20"), { headers: { "Accept": "application/json" } });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Ошибка сервера");
+        renderLeaderboard(data.items || []);
+        return data;
+      } catch (err) {
+        setLbStatus("Не удалось загрузить таблицу лидеров. Запусти игру через server.py.", "err");
+        return null;
+      }
+    }
+
+    async function submitScore(manual = false) {
+      if (lbSubmitBusy) return null;
+      if (!playerName) {
+        if (manual) {
+          setLbStatus("Сначала введи имя и нажми «Сохранить».", "err");
+          toast("Сначала введи имя для таблицы лидеров");
+        }
+        return null;
+      }
+      if (cheatFree) {
+        if (manual) setLbStatus("С читом рекорд в таблицу не сохраняется.", "err");
+        return null;
+      }
+      if (totalEarned <= 0 && caughtTotal <= 0) {
+        if (manual) setLbStatus("Сначала заработай хотя бы немного денег.", "err");
+        return null;
+      }
+
+      lbSubmitBusy = true;
+      lbSubmitBtn.disabled = true;
+      setLbStatus(manual ? "Сохраняем рекорд..." : "Обновляем рекорд...");
+      try {
+        const res = await fetch(apiUrl("/api/leaderboard"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ name: playerName, score: totalEarned, kids: caughtTotal }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
+        renderLeaderboard(data.items || []);
+        if (data.me) {
+          lbScore.textContent = String(data.me.score ?? totalEarned);
+          lbKids.textContent = String(data.me.kids ?? caughtTotal);
+          setLbStatus(`Рекорд сохранён. Твоё место: #${data.me.rank}.`, "ok");
+          if (manual) toast(`Рекорд сохранён: #${data.me.rank}`);
+        } else {
+          setLbStatus("Рекорд сохранён.", "ok");
+        }
+        lbLastSubmitAt = performance.now();
+        return data;
+      } catch (err) {
+        const msg = err && err.message ? err.message : "Ошибка";
+        setLbStatus("Не удалось сохранить рекорд. Запусти игру через server.py. (" + msg + ")", "err");
+        if (manual) toast("Не удалось сохранить рекорд");
+        return null;
+      } finally {
+        lbSubmitBusy = false;
+        lbSubmitBtn.disabled = false;
+      }
+    }
+
+    function scheduleScoreSubmit() {
+      if (!playerName || totalEarned <= 0 || cheatFree) return;
+      const now = performance.now();
+      if (now - lbLastSubmitAt < 4000) return;
+      lbLastSubmitAt = now;
+      submitScore(false);
+    }
+
+    function toggleLeaderboard(force) {
+      lbOpen = typeof force === "boolean" ? force : !lbOpen;
+      lbOverlay.classList.toggle("open", lbOpen);
+      if (lbOpen) {
+        if (shopOpen) toggleShop(false);
+        keys.clear();
+        resetStick();
+        syncPlayerNameUI();
+        setLbStatus(playerName ? "Можно сохранить рекорд." : "Сначала введи имя и нажми «Сохранить».");
+        loadLeaderboard();
+      }
+      syncBackButton();
+      haptic("light");
+    }
+
     function trySwing() {
       if (!started || shopOpen || swing.t > 0 || cooldownLeft > 0) return;
       audioInit();
@@ -1896,6 +2171,11 @@
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
 
       if (!started) {
+        if (e.code === "Escape" && lbOpen) {
+          toggleLeaderboard(false);
+          return;
+        }
+        if (lbOpen) return;
         if (e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") startGame();
         return;
       }
@@ -1909,8 +2189,13 @@
         toggleShop();
         return;
       }
+      if (e.code === "KeyL") {
+        toggleLeaderboard();
+        return;
+      }
       if (e.code === "Escape") {
         if (shopOpen) toggleShop(false);
+        else if (lbOpen) toggleLeaderboard(false);
         return;
       }
       if (e.code === "KeyM") {
@@ -2037,10 +2322,54 @@
     });
     muteBtn.addEventListener("click", toggleMute);
 
+    leaderboardBtn.addEventListener("click", () => toggleLeaderboard());
+    touchLbBtn.addEventListener("click", () => toggleLeaderboard());
+    startLbBtn.addEventListener("click", () => {
+      if (!started) {
+        const typed = cleanName(playerNameInput.value);
+        if (typed) {
+          playerName = typed;
+          localStorage.setItem("sachok_name", playerName);
+        }
+      }
+      toggleLeaderboard();
+    });
+    lbClose.addEventListener("click", () => toggleLeaderboard(false));
+    lbOverlay.addEventListener("pointerdown", (e) => {
+      if (e.target === lbOverlay) toggleLeaderboard(false);
+    });
+    lbRefreshBtn.addEventListener("click", async () => {
+      syncPlayerNameUI();
+      setLbStatus("Обновляю таблицу...");
+      const data = await loadLeaderboard();
+      if (data) setLbStatus("Таблица обновлена.", "ok");
+    });
+    lbSubmitBtn.addEventListener("click", async () => {
+      if (!playerName) {
+        const ok = savePlayerName(false);
+        if (!ok) {
+          setLbStatus("Сначала введи имя и нажми «Сохранить».", "err");
+          return;
+        }
+      }
+      await submitScore(true);
+    });
+    saveNameBtn.addEventListener("click", () => savePlayerName(true));
+    playerNameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        savePlayerName(true);
+      }
+    });
+    playerNameInput.value = playerName;
+    syncPlayerNameUI();
+
     if (inTelegram && tg?.BackButton) {
       tgSafe(() =>
         tg.BackButton.onClick(() => {
           if (shopOpen) toggleShop(false);
+          else if (lbOpen) toggleLeaderboard(false);
         })
       );
     }
@@ -2167,6 +2496,7 @@
       for (const c of carried) raw += c.value;
       const gain = Math.max(1, Math.round(raw * stats.moneyMult));
       money += gain;
+      totalEarned += gain;
       carried.length = 0;
 
       updateBackpackVisual();
@@ -2184,6 +2514,8 @@
       haptic("success");
       sfxDeliver();
       toast(`📦 Доставлено ${count} — +¥${gain}!`);
+      syncPlayerNameUI();
+      scheduleScoreSubmit();
     }
 
     let basementTime = 0;
@@ -2527,7 +2859,7 @@
       up,
       basement: BASEMENT_POS.clone(),
       carriedKids: carried,
-      state: () => ({ money, caughtTotal, combo, cooldownLeft, started, shopOpen, bestCombo, carried: carried.length, capacity: stats.capacity }),
+      state: () => ({ money, totalEarned, caughtTotal, combo, cooldownLeft, started, shopOpen, lbOpen, bestCombo, carried: carried.length, capacity: stats.capacity, playerName }),
       give: (n) => {
         money += n;
         updateHUD();

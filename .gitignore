@@ -1,0 +1,7 @@
+﻿leaderboard.db
+leaderboard.db-shm
+leaderboard.db-wal
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
