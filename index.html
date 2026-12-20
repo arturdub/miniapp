@@ -60,6 +60,11 @@
       <div id="hint">WASD — идти &nbsp;·&nbsp; ЛКМ / Пробел — сачок &nbsp;·&nbsp; 🎒 в подвал &nbsp;·&nbsp; B — магазин</div>
     </div>
 
+    <button id="lbFloatingBtn" class="floating-lb-btn" type="button" aria-label="Открыть таблицу лидеров">
+      <span class="floating-lb-icon">🏆</span>
+      <span class="floating-lb-text">Лидеры</span>
+    </button>
+
     <div id="touchControls">
       <div id="stick" aria-label="Джойстик движения"><div id="stickKnob"></div></div>
       <div id="touchActions">
@@ -1714,6 +1719,7 @@
     const lbPlayerName = $("lbPlayerName");
     const lbSubmitBtn = $("lbSubmitBtn");
     const lbRefreshBtn = $("lbRefreshBtn");
+    const lbFloatingBtn = $("lbFloatingBtn");
 
     let toastTimer = 0;
     function toast(msg, ms = 2200) {
@@ -2324,6 +2330,7 @@
 
     leaderboardBtn.addEventListener("click", () => toggleLeaderboard());
     touchLbBtn.addEventListener("click", () => toggleLeaderboard());
+    lbFloatingBtn.addEventListener("click", () => toggleLeaderboard());
     startLbBtn.addEventListener("click", () => {
       if (!started) {
         const typed = cleanName(playerNameInput.value);

@@ -801,6 +801,52 @@ body.touch .touch-controls {
   background: rgba(255, 211, 77, 0.2);
 }
 
+.floating-lb-btn {
+  position: absolute;
+  left: 18px;
+  top: 164px;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 211, 77, 0.34);
+  background: rgba(12, 19, 32, 0.78);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.12s ease, background 0.15s ease;
+  z-index: 12;
+}
+
+.floating-lb-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(28, 40, 62, 0.9);
+}
+
+.floating-lb-btn:active {
+  transform: translateY(1px);
+}
+
+.floating-lb-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+body.touch .floating-lb-btn {
+  top: auto;
+  bottom: calc(168px + max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)));
+  left: calc(14px + max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)));
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
 /* ------------------------ name / leaderboard ------------------ */
 
 .hud-actions {
