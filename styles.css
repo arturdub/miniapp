@@ -1095,6 +1095,10 @@ body.touch .shop-btn kbd {
   display: none;
 }
 
+body.touch .hud-right .shop-btn {
+  display: none;
+}
+
 body.touch #netStatusWrap {
   top: calc(148px + max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)));
   bottom: auto;
